@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
@@ -161,8 +162,8 @@ def clean_edit(root):
         area = max(1, (x1 - x0) * (y1 - y0))
         if solid < 8 or solid > 1.1 * area:
             yield Bad("E0202", f"{t['text']!r} covers {solid} pixels of a {area} pixel text area", t["layer"])
-    from reverse import make_ocr
-    ocr = make_ocr()
+    from reverse import Readers
+    readers, reads = Readers(), {}
     look = {f for s, e in zip(p["cuts"], p["cuts"][1:] + [p["frames"]]) for f in (s, (s + e) // 2, e - 1)}
     look |= {f for t in p["text"] for f in (t["start"], (t["start"] + t["end"]) // 2, t["end"] - 1)}
     clean = root / "hyperframes/assets/clean.mp4"
@@ -177,8 +178,11 @@ def clean_edit(root):
             break
         worst = max(worst, (float(np.abs(frame.astype(np.int16) - other).mean()), n - 1))
         if n - 1 in look:
-            for found in ocr(frame, .6):
-                seen.setdefault(found["text"], n - 1)
+            reads[n - 1] = readers.submit(frame, .6)
+    for at, job in reads.items():
+        for found in job.result():
+            seen.setdefault(found["text"], at)
+    readers.pool.shutdown()
     if n != p["frames"] or next(web, None) is not None or worst[0] > MAX_CLEAN_ERROR:
         yield Bad("E0302", f"frame count is off, or frame {worst[1]} is {worst[0]:.2f}/255 away (limit {MAX_CLEAN_ERROR})", "hyperframes/assets/clean.mp4")
     for text, frame in seen.items():
@@ -275,17 +279,22 @@ def find_projects(root):
 def check_project(root, only=None):
     """Run the checks. Returns a list of errors; empty means everything passed."""
     root, errors = Path(root).resolve(), []
-    for name in only or CHECKS:
+    names = list(only or CHECKS)
+    for name in names:
         if name not in CHECKS:
             raise ValueError(f"unknown check {name!r}. Known checks: {', '.join(CHECKS)}")
+
+    def run(name):
         try:
-            found = list(CHECKS[name](root))
+            return list(CHECKS[name](root))
         except Bad as e:
-            found = [e]
+            return [e]
         except Exception as e:  # a crash must never look like a pass
-            found = [Bad("E0900", f"{type(e).__name__}: {e}")]
-        for e in found:
-            errors.append({"check": name, "code": e.code, "problem": CODES[e.code][0], "detail": str(e), "file": e.file, "help": CODES[e.code][1]})
+            return [Bad("E0900", f"{type(e).__name__}: {e}")]
+    with ThreadPoolExecutor(len(names)) as pool:
+        for name, found in zip(names, pool.map(run, names)):
+            for e in found:
+                errors.append({"check": name, "code": e.code, "problem": CODES[e.code][0], "detail": str(e), "file": e.file, "help": CODES[e.code][1]})
     return errors
 
 

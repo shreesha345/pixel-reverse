@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -62,9 +63,9 @@ def is_text(text, score, min_score):
     return letters > 0 and score >= (min_score if letters >= 4 else max(min_score, .93))
 
 
-def make_ocr():
+def make_ocr(threads=-1):
     from rapidocr_onnxruntime import RapidOCR
-    engine = RapidOCR()
+    engine = RapidOCR(intra_op_num_threads=threads)
 
     def respace(img, q, text):
         """The reader often drops spaces. Re-read word by word; keep the result only if the letters agree."""
@@ -99,19 +100,45 @@ def make_ocr():
     return ocr
 
 
+class Readers:
+    """Reads text in several frames at once. Each worker has its own reader; results do not depend on order."""
+
+    def __init__(self):
+        cores = os.cpu_count() or 2
+        self.n = max(1, min(4, cores // 4))
+        self.pool = ThreadPoolExecutor(self.n)
+        self.local, self.threads = threading.local(), max(1, cores // (2 * self.n))
+        self.waiting = deque()
+
+    def _read(self, frame, min_score):
+        if not hasattr(self.local, "ocr"):
+            self.local.ocr = make_ocr(self.threads)
+        return self.local.ocr(frame, min_score)
+
+    def submit(self, frame, min_score):
+        while len(self.waiting) >= 2 * self.n:  # do not pile up whole frames in memory
+            self.waiting.popleft().result()
+        job = self.pool.submit(self._read, frame, min_score)
+        self.waiting.append(job)
+        return job
+
+
 def analyse(src, info, step, min_score):
-    ocr = make_ocr()
+    readers = Readers()
     thumbs, samples, last, frame, i = [], {}, None, None, -1
     for i, frame in enumerate(media.read_frames(src, info)):
         thumbs.append(cv2.resize(frame, (96, 96), interpolation=cv2.INTER_AREA))
         # Sample on a grid, and also straight after any big jump, so no shot goes unread.
         jump = i and np.abs(thumbs[-1].astype(int) - thumbs[-2]).mean() > 6
         if i % step == 0 or jump:
-            samples[i] = ocr(frame, min_score)
+            samples[i] = readers.submit(frame, min_score)
         last = frame.copy()
     if last is None:
         raise ValueError("no frames could be decoded")
-    samples.setdefault(i, ocr(last, min_score))
+    if i not in samples:
+        samples[i] = readers.submit(last, min_score)
+    samples = {t: job.result() for t, job in samples.items()}
+    readers.pool.shutdown()
     return find_cuts(thumbs), samples, i + 1
 
 
