@@ -42,11 +42,13 @@ python skills/pixel-reverse/scripts/run.py --check .
 ```
 
 ### In your agent, over MCP
-One server hands over the skills, the tools, the checks and the evals:
+One server hands over the skills, the tools, the checks and the evals. It runs on your own computer, so there is nothing to host. These commands work in PowerShell, macOS and Linux shells:
 ```
-python skills/pixel-reverse/scripts/run.py --setup
-claude mcp add pixel-reverse -- python /full/path/to/skills/pixel-reverse/scripts/run.py --mcp
+npx skills add shreesha345/pixel-reverse -g -a claude-code
+python "$HOME/.claude/skills/pixel-reverse/scripts/run.py" --setup
+claude mcp add -s user pixel-reverse -- python "$HOME/.claude/skills/pixel-reverse/scripts/run.py" --mcp
 ```
+Restart Claude Code and type `/mcp` to see it. If your computer has no `python` command, use `python3`.
 
 ### On pull requests, with Chainguard Checks
 Copy [`template/chainguard`](template/chainguard) into your repo as `.chainguard`, and connect the repo to [Chainguard Checks](https://www.chainguard.dev/docs/chainguard/checks). It checks every reversed video in the repo, and passes quietly if there are none. For a fixed version, change `ref: main` to a commit.
