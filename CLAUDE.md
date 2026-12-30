@@ -57,7 +57,7 @@ GrabCut was measured and rejected: it loses the outlines of outlined text.
 
 ### Not done
 - Import test in real Premiere Pro and Resolve (only checked with OpenTimelineIO)
-- A live Chainguard Checks run (config passes `chainctl checks validate`)
+- The "best save" pull request. The repo was connected to Chainguard Checks on 2026-12-31; see why a run failed with `chainctl checks failures`
 - Real videos with text; the only real footage tried had none
 - Layers for logos, people and shapes; dissolves; HDR
 
