@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pixel-reverse: turn a finished video back into an editable project</title>
+<meta name="description" content="A free agent skill. Give it a video link or file and get back a timeline you can edit, checked pixel by pixel against the original.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e7ecef;--panel:#fff;--ink:#10202e;--soft:#4b5d6b;--line:#c3ced6;--shot:#2c6e91;--clean:#6d808d;--text:#c93d1b;--dark:#10202e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 Archivo,system-ui,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+a{color:var(--shot)} :focus-visible{outline:3px solid var(--text);outline-offset:2px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-top:20px}
+header b{font-stretch:115%;font-weight:800}
+h1{font-size:clamp(2.1rem,6vw,4.1rem);line-height:1.02;font-weight:850;font-stretch:112%;letter-spacing:-.02em;margin:44px 0 14px;max-width:15ch;text-wrap:balance}
+.lead{max-width:56ch;margin:0 0 28px;color:var(--soft);font-size:1.12rem}
+h2{font-size:clamp(1.5rem,3.4vw,2.1rem);line-height:1.15;font-weight:800;font-stretch:108%;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+section{padding:52px 0 0} section>p{max-width:62ch;color:var(--soft);margin:0 0 20px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:8px 14px;font-weight:600;min-height:42px}
+button:hover{border-color:var(--ink)}
+/* editor */
+.editor{background:var(--dark);color:#dfe8ee;border-radius:10px;padding:14px;display:grid;gap:12px}
+.stage{position:relative;width:100%;aspect-ratio:16/9;max-width:max(300px,110vh);margin:auto;overflow:hidden;background:#000;container-type:inline-size;border-radius:4px;touch-action:pan-y}
+.stage video{position:absolute;inset:0;width:100%;height:100%;display:block}
+.layer{position:absolute;cursor:grab;touch-action:none;user-select:none;border:0;padding:0;background:none;min-height:0;border-radius:0}
+.layer img{display:block;width:100%;height:100%;pointer-events:none}
+.layer:active{cursor:grabbing}.layer.on{outline:2px dashed #fff;outline-offset:3px}
+.layer span{position:absolute;inset:0;display:flex;align-items:center;font-weight:900;font-stretch:112%;line-height:1;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar button{background:#1e3344;border-color:#38505f;color:#fff}.bar button:hover{border-color:#fff}
+.bar input{background:#fff;color:var(--ink);border:0;border-radius:6px;padding:8px 12px;min-height:42px;flex:1 1 200px;min-width:0}
+.bar label{font-size:.9rem;color:#b5c4ce}
+.time{margin-left:auto;font-variant-numeric:tabular-nums;color:#b5c4ce}
+.tracks{position:relative;display:grid;gap:3px;--name:64px}
+.track{display:grid;grid-template-columns:var(--name) 1fr;align-items:center;font-size:.8rem;color:#b5c4ce}
+.lane{position:relative;height:32px;background:#1a2d3d;border-radius:3px}
+.clip{position:absolute;top:0;bottom:0;border:0;border-right:2px solid var(--dark);border-radius:3px;color:#fff;font-size:.78rem;font-weight:600;text-align:left;padding:0 8px;min-height:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.clip.shot{background:var(--shot)}.clip.clean{background:var(--clean)}.clip.text{background:var(--text)}
+.clip.on{box-shadow:inset 0 0 0 2px #fff}.clip.off{opacity:.4;text-decoration:line-through}
+.head{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
+.note{font-size:.92rem;color:var(--soft);margin:10px 0 0!important}
+/* start */
+.go{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.go input{flex:1 1 320px;min-width:0;border:1px solid var(--line);border-radius:6px;padding:10px 14px;min-height:48px;background:#fff}
+.go button,.copy{background:var(--ink);color:#fff;border-color:var(--ink)}
+.cmd{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 10px 10px 16px;margin:0 0 10px}
+.cmd code{flex:1;min-width:0;overflow-x:auto;white-space:pre;padding:6px 0}
+code,pre{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:.88rem}
+h3{font-size:1.02rem;margin:22px 0 8px}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--panel);border-radius:8px}
+th{width:28%}td,th{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
+pre{background:var(--dark);color:#e6eef3;border-radius:8px;padding:18px;overflow-x:auto;margin:0 0 18px;line-height:1.5}pre b{color:#ff9a7d}
+ul{padding-left:1.2em;max-width:66ch;margin:0}li{margin:6px 0}
+footer{margin-top:64px;padding:22px 0 40px;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><b>pixel-reverse</b><a href="https://github.com/shreesha345/pixel-reverse">Code on GitHub</a></header>
+<main>
+<h1>Lost the project file? Get it back from the video.</h1>
+<p class="lead">Give your AI agent a video link or file. It returns a timeline you can edit in Premiere Pro or DaVinci Resolve, checked pixel by pixel against the original. Free, and it runs on your computer.</p>
+
+<div class="editor" id="editor">
+  <div class="stage" id="stage"><video id="video" muted playsinline loop preload="auto" aria-label="Demo video with its text removed"></video></div>
+  <div class="bar">
+    <button id="play">Play</button>
+    <button id="hide" aria-pressed="false">Hide text</button>
+    <label for="words">Words</label><input id="words" autocomplete="off">
+    <button id="reset">Undo all</button>
+    <span class="time" id="time">0:00.0</span>
+  </div>
+  <div class="tracks" id="tracks"></div>
+</div>
+<p class="note">This is a real result: a flat video went in, and these layers came out. Drag the words in the picture, hide them, or type new ones. The demo page uses its own font for words you type.</p>
+
+<section id="start">
+  <h2>Reverse your video</h2>
+  <p>Paste a link, then copy the line into your agent. The work happens on your computer, not on this page.</p>
+  <div class="go"><input id="url" type="text" inputmode="url" placeholder="https://… or C:\videos\promo.mp4" aria-label="Video link or file path"></div>
+  <div class="cmd"><code id="prompt"></code><button class="copy" data-copy="prompt">Copy</button></div>
+  <h3>First time? Install the skill</h3>
+  <div class="cmd"><code id="install">npx skills add shreesha345/pixel-reverse -g</code><button class="copy" data-copy="install">Copy</button></div>
+  <p class="note">Works with Claude Code and other agents that support skills. It sets up everything else by itself the first time. You need Node.js for the install line, and either uv or Python 3.10 to 3.12.</p>
+</section>
+
+<section>
+  <h2>What you get back</h2>
+  <div class="table"><table>
+    <tr><th>Exact timeline</th><td>Your footage split at every cut. Each piece of text is on its own transparent layer, above a clean patch that hides it in the footage.</td></tr>
+    <tr><th>HyperFrames project</th><td>The clean video with the text as live HTML: same words, colours, timing and movement. Your agent can restyle it and render a new video.</td></tr>
+    <tr><th>Text and timings</th><td>A captions file, plus the cuts, words, colours and positions as data.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>It passes, or it tells you exactly why not</h2>
+  <p>The checks work like a strict compiler. There are no warnings. If one pixel is off by one step in one frame, it fails.</p>
+<pre><b>error[E0102]</b>: pixels differ from the original
+  --> late-noodles/timeline.xml
+   |  1 frames differ, first at frame 7, worst channel error 1/255
+   = help: Look at the first bad frame. A layer is missing, moved, disabled or changed.</pre>
+  <p>Your agent gets these checks, the skill and the evals through one MCP server. The same checks are set up for pull requests with Chainguard Checks.</p>
+  <div class="cmd"><code id="mcp">claude mcp add pixel-reverse -- python ~/.claude/skills/pixel-reverse/scripts/run.py --mcp</code><button class="copy" data-copy="mcp">Copy</button></div>
+</section>
+
+<section>
+  <h2>What it can't do yet</h2>
+  <ul>
+    <li>Only text is lifted out. Logos, people and shapes stay in the footage.</li>
+    <li>The exact timeline reuses your original footage as its bottom layer. It isn't redrawn from nothing.</li>
+    <li>What was behind the text is a guess, so detailed backgrounds look softer there.</li>
+    <li>Fades and dissolves aren't rebuilt as effects, and HDR video isn't supported.</li>
+  </ul>
+  <p class="note">Only use videos you made or have the right to edit.</p>
+</section>
+</main>
+<footer>MIT licence. Built for the <a href="https://www.wemakedevs.org/hackathons/checkmate">Checkmate hackathon</a>. Uses <a href="https://github.com/heygen-com/hyperframes">HyperFrames</a>, which is Apache-2.0.</footer>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+// ---- prompt and copy buttons
+const makePrompt = () => $("prompt").textContent = `Use the pixel-reverse skill to reverse this video: ${$("url").value.trim() || "<your video link or file>"}`;
+$("url").addEventListener("input", makePrompt); makePrompt();
+document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+  const code = $(b.dataset.copy);
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(code); b.textContent = "Press Ctrl+C"; }
+  setTimeout(() => b.textContent = "Copy", 1800);
+}));
+// ---- editor
+// Load the whole clip first, so jumping around works on any server.
+const get = url => fetch(url).then(r => { if (!r.ok) throw Error(url); return r; });
+Promise.all([get("demo/demo.json").then(r => r.json()), get("demo/clean.mp4").then(r => r.blob())]).then(async ([d, clip]) => {
+  $("video").src = URL.createObjectURL(clip);
+  await new Promise((ok, no) => { $("video").onloadeddata = ok; $("video").onerror = no; });
+  const video = $("video"), stage = $("stage"), pct = f => f / d.frames * 100 + "%";
+  let current = null, hidden = false;
+  const make = (parent, cls, label, s, e, click) => {
+    const b = document.createElement("button");
+    b.className = "clip " + cls; b.textContent = label; b.style.left = pct(s); b.style.width = pct(e - s);
+    b.addEventListener("click", click); parent.append(b); return b;
+  };
+  const lane = name => {
+    const row = document.createElement("div"), l = document.createElement("div");
+    row.className = "track"; l.className = "lane"; row.append(name, l); $("tracks").append(row); return l;
+  };
+  const seek = f => { video.pause(); video.currentTime = (f + .5) / d.fps; };
+  const lanes = Math.max(...d.text.map(t => t.lane)) + 1, rows = [];
+  for (let n = lanes - 1; n >= 0; n--) rows[n] = { text: lane("Text " + (n + 1)), clean: lane("Clean " + (n + 1)) };
+  const shots = lane("Footage");
+  d.cuts.forEach((s, i) => make(shots, "shot", "Shot " + (i + 1), s, d.cuts[i + 1] ?? d.frames, () => seek(s)));
+  for (const t of d.text) {
+    t.words = t.text; t.dx = t.dy = 0;
+    const el = t.el = document.createElement("button");
+    el.className = "layer"; el.setAttribute("aria-label", `Text layer: ${t.text}. Arrow keys move it.`);
+    el.style.width = t.box[2] / d.width * 100 + "%"; el.style.height = t.box[3] / d.height * 100 + "%";
+    const img = new Image(); img.src = t.src; img.alt = "";
+    const span = document.createElement("span"); span.hidden = true;
+    span.style.cssText = `color:rgb(${t.rgb});font-size:${t.box[3] / d.width * 100 * 1.12}cqw;display:none`;
+    el.append(img, span); stage.append(el);
+    el.addEventListener("pointerdown", e => {
+      select(t); video.pause(); el.setPointerCapture(e.pointerId);
+      const k = d.width / stage.clientWidth, x = e.clientX, y = e.clientY, ox = t.dx, oy = t.dy;
+      el.onpointermove = m => { t.dx = ox + (m.clientX - x) * k; t.dy = oy + (m.clientY - y) * k; draw(); };
+      el.onpointerup = el.onpointercancel = () => el.onpointermove = null;
+    });
+    el.addEventListener("focus", () => select(t));
+    el.addEventListener("keydown", e => {
+      const m = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[e.key];
+      if (m) { e.preventDefault(); t.dx += m[0]; t.dy += m[1]; draw(); }
+    });
+    t.clip = make(rows[t.lane].text, "text", t.text, t.start, t.end, () => { seek((t.start + t.end) >> 1); select(t); });
+    make(rows[t.lane].clean, "clean", "Behind " + t.text, t.start, t.end, () => seek((t.start + t.end) >> 1));
+  }
+  const head = document.createElement("div"); head.className = "head"; $("tracks").append(head);
+  function select(t) {
+    current = t; $("words").value = t.words;
+    for (const o of d.text) { o.el.classList.toggle("on", o === t); o.clip.classList.toggle("on", o === t); }
+  }
+  const offset = (t, f) => {
+    const p = t.path; let i = p.findIndex(k => k[0] >= f);
+    if (i < 0) return p.at(-1).slice(1); if (i === 0) return p[0].slice(1);
+    const [a, b] = [p[i - 1], p[i]], u = (f - a[0]) / (b[0] - a[0]);
+    return [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])];
+  };
+  function draw() {
+    const f = Math.min(d.frames - 1, Math.floor(video.currentTime * d.fps + .01));
+    for (const t of d.text) {
+      t.el.style.display = !hidden && f >= t.start && f < t.end ? "" : "none";
+      const [x, y] = offset(t, f);
+      t.el.style.left = (t.box[0] + x + t.dx) / d.width * 100 + "%";
+      t.el.style.top = (t.box[1] + y + t.dy) / d.height * 100 + "%";
+      const changed = t.words !== t.text;
+      t.el.children[0].style.display = changed ? "none" : ""; t.el.children[1].style.display = changed ? "" : "none";
+      t.el.children[1].textContent = t.words; t.clip.textContent = t.words || "(empty)"; t.clip.classList.toggle("off", hidden);
+    }
+    head.style.left = `calc(var(--name) + (100% - var(--name)) * ${f / d.frames})`;
+    $("time").textContent = `0:0${(f / d.fps).toFixed(1)}`;
+  }
+  const tick = () => { draw(); if (!video.paused) requestAnimationFrame(tick); };
+  video.addEventListener("play", () => { $("play").textContent = "Pause"; tick(); });
+  video.addEventListener("pause", () => { $("play").textContent = "Play"; draw(); });
+  video.addEventListener("seeked", draw);
+  $("play").addEventListener("click", () => video.paused ? video.play() : video.pause());
+  $("hide").addEventListener("click", () => { hidden = !hidden; $("hide").textContent = hidden ? "Show text" : "Hide text"; $("hide").setAttribute("aria-pressed", hidden); draw(); });
+  $("words").addEventListener("input", e => { if (current) { current.words = e.target.value; video.pause(); draw(); } });
+  $("reset").addEventListener("click", () => { for (const t of d.text) { t.words = t.text; t.dx = t.dy = 0; } hidden = false; $("hide").textContent = "Hide text"; $("hide").setAttribute("aria-pressed", false); select(current); draw(); });
+  select(d.text[0]); seek(20); draw();
+}).catch(() => { $("editor").insertAdjacentHTML("beforeend", "<p>The demo could not load. Reload the page to try again.</p>"); });
+</script>
+</body>
+</html>

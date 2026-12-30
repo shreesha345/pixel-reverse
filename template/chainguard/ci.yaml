@@ -1,0 +1,21 @@
+# Strict checks for reversed videos. Copy this folder into your repo as .chainguard
+# It passes quietly when the repo has no reversed video.
+version: 1
+environment:
+  packages: [python-3.12, py3.12-pip, ffmpeg, git, libstdc++, libgomp]
+  vars:
+    TMPDIR: /var/tmp
+    PIXEL_REVERSE_HOME: /var/tmp/pixel-reverse
+checks:
+  reversed-videos:
+    description: Fails if any reversed video no longer matches its original, still has readable text under its layers, or contains secrets or remote scripts.
+    cmd: python3.12 .pixel-reverse/skills/pixel-reverse/scripts/run.py --check .
+    timeout: 20m
+    resources: medium
+    inputs:
+      - path: .pixel-reverse
+        git:
+          repo: https://github.com/shreesha345/pixel-reverse
+          ref: main
+    network:
+      egress: ["pypi.org:443", "files.pythonhosted.org:443"]

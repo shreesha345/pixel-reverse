@@ -30,29 +30,36 @@ Useful to others 30, Easy to reuse 20, Well built 20, Original idea 20, Clear de
 Finalists' Checks are copied into a repo they have never run in. The Check must work after copying one folder and pass quietly when there is no video project to look at.
 
 ## Current scope (decided by the user, 2026-12-31)
-Input: a finished video. Output: a timeline that plays back **pixel-identical** to it and opens in normal editors (Premiere Pro, DaVinci Resolve).
+- Input: just a video link or file. The skill does all setup and work.
+- Output: a timeline that is **pixel-identical** to the video and opens in normal editors, plus a HyperFrames project.
+- The MCP server provides the skills, the checks and the evals. Chainguard Checks runs the same checks on PRs.
+- Evals are strict, like the Rust compiler. They must stay fast, and quality must never drop.
+- Free: no payment, no paid HyperFrames features.
 
 ## How it works
-- `skill/SKILL.md`: instructions for the agent
-- `skill/scripts/reverse.py`: finds cuts and text, writes the layers and timelines
-- `skill/scripts/verify.py`: rebuilds the video from `timeline.xml` and compares every pixel. The judge; keep it independent of `reverse.py`
-- `skill/scripts/timeline.py`: writes and reads Final Cut Pro 7 XML
-- `skill/scripts/media.py`: ffmpeg I/O and compositing
-- `tests/test_reverse.py`: evals on generated videos, both must-pass and must-fail
-- `.chainguard/ci.yaml`: runs the evals on Chainguard Checks (not yet validated or run there)
+Everything a user installs is in `skills/pixel-reverse/`:
+- `SKILL.md`: instructions for the agent
+- `scripts/run.py`: the one command (setup, download, convert, reverse, check, `--mcp`, `--check`, `--evals`). Plain Python until its private environment exists
+- `scripts/reverse.py`: cuts, text, segmentation, layers. `segment()` finds the letters, `fill()` guesses the backdrop, `split()` solves alpha
+- `scripts/verify.py`: rebuilds the video from `timeline.xml` and compares every pixel
+- `scripts/hyperframes.py`: writes the HyperFrames project
+- `scripts/checks.py`: the strict checks and their error codes
+- `scripts/mcp_server.py`: MCP server. Child processes need `stdin=DEVNULL`, or it hangs on Windows
+- `evals/`: tests of the tool itself
 
-Track order: V1 original footage split at cuts, then for each text lane a `CLEAN` patch with its `TEXT` layer above it.
-`split()` solves alpha so that layer over patch equals the original in 8-bit maths. Pixels that rounding cannot hit become opaque originals.
-The match is exact because V1 is the original footage. The real value, and the thing to test, is how clean the picture is once a layer is edited.
+Also: `.chainguard/ci.yaml` (our checks), `template/chainguard/` (for other repos; Checks allows only one `.chainguard` folder per repo), `examples/late-noodles` (a real result), `docs/` (GitHub Pages site; rebuild its assets with `docs/build_page_assets.py`).
 
-Run: `.venv/Scripts/python tests/test_reverse.py`
-Setup: `uv pip install -r requirements.txt`, then `uv pip install --no-deps rapidocr-onnxruntime==1.4.4`
+Track order: V1 is the original footage split at cuts, then each text lane has a `CLEAN` patch with its `TEXT` layer above it.
+
+Run: `python skills/pixel-reverse/scripts/run.py --evals`
+A new error code needs an eval that triggers it. `QUALITY` limits in `test_reverse.py` may only go down.
+GrabCut was measured and rejected: it loses the outlines of outlined text.
 
 ### Not done
 - Import test in real Premiere Pro and Resolve (only checked with OpenTimelineIO)
-- Real-world videos; tests so far use generated ones
-- Layers for logos, people and shapes; dissolves; variable frame rate; HDR
-- A portable Check that other repos can copy, and quiet behaviour when there is no video project
+- A live Chainguard Checks run (config passes `chainctl checks validate`)
+- Real videos with text; the only real footage tried had none
+- Layers for logos, people and shapes; dissolves; HDR
 
 ## Chainguard Checks: what matters here
 Docs: https://www.chainguard.dev/docs/chainguard/checks/configuration.md (index: https://edu.chainguard.dev/llms.txt)

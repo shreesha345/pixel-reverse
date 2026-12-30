@@ -8,6 +8,7 @@ TEXT    each piece of text on its own transparent layer
 """
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import shutil
@@ -55,6 +56,12 @@ def word_gaps(crop):
     return list(zip([ink[0], *ink[wide + 1]], [*ink[wide], ink[-1]]))
 
 
+def is_text(text, score, min_score):
+    """Curves and icons get misread as a few low-scoring characters, so very short text must be a sure reading."""
+    letters = sum(c.isalnum() for c in text)
+    return letters > 0 and score >= (min_score if letters >= 4 else max(min_score, .93))
+
+
 def make_ocr():
     from rapidocr_onnxruntime import RapidOCR
     engine = RapidOCR()
@@ -82,7 +89,7 @@ def make_ocr():
         out = []
         for quad, text, score in found or []:
             q = np.array(quad) / k
-            if float(score) >= min_score and text.strip():
+            if is_text(text, float(score), min_score):
                 text = text.strip()
                 if " " not in text:
                     text = respace(small, np.array(quad), text)
@@ -165,6 +172,51 @@ def backdrop_guess(roi):
     return ((f[:1] * (1 - y) + f[-1:] * y) + (f[:, :1] * (1 - x) + f[:, -1:] * x)) / 2
 
 
+def segment(roi, d8, otsu, core):
+    """Pixels that belong to the letters, with their outlines and soft edges.
+
+    Letters share a colour, so find the main ink colour and take what stands out right around it. Then add
+    letters in a second colour: strong, separate regions that do not run off the edge of the box, as scenery
+    does. Chosen by measurement: it beat a plain threshold on detailed backdrops, and GrabCut lost the
+    outlines of outlined text."""
+    r = max(2, round(roi.shape[0] * .03))
+
+    def grow(m, k):
+        return cv2.dilate(m.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))) > 0
+
+    soft = d8 > max(18, .4 * otsu)
+    lab = cv2.cvtColor(roi, cv2.COLOR_RGB2LAB).astype(np.float32)
+    ink = core & (np.linalg.norm(lab - np.median(lab[core], axis=0), axis=2) < 40)
+    near = grow(ink, 2 * r)
+    n, regions, stats, _ = cv2.connectedComponentsWithStats((core & ~near).astype(np.uint8), connectivity=8)
+    x, y, w, h, area = stats.T
+    second = (x > 0) & (y > 0) & (x + w < roi.shape[1]) & (y + h < roi.shape[0]) & (area >= 8)
+    second[0] = False
+    return grow(soft & (near | grow(second[regions], 2 * r)), r).astype(np.uint8)
+
+
+def fill(roi, mask):
+    """Guess the backdrop behind the letters. Returns (clean picture, mask of what was replaced)."""
+    h, w = mask.shape
+    r = max(4, round(h * .08))
+    wide = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    y, x = np.nonzero(wide == 0)
+    if len(x) >= 200:
+        # Plain or gradient backdrop: compression stains the pixels next to letters, which would leave a
+        # ghost, so fit a smooth surface to the clean pixels further out.
+        def terms(x, y):
+            u, v = x / w - .5, y / h - .5
+            return np.stack([np.ones_like(u), u, v, u * v, u * u, v * v], axis=-1).astype(np.float32)
+        pick = slice(None, None, max(1, len(x) // 3000))
+        a, b = terms(x[pick], y[pick]), roi[y[pick], x[pick]].astype(np.float32)
+        fit = np.linalg.lstsq(a, b, rcond=None)[0]
+        if np.percentile(np.abs(a @ fit - b).max(1), 98) < 5:
+            clean, (y, x) = roi.copy(), np.nonzero(wide)
+            clean[y, x] = np.rint(terms(x, y) @ fit).clip(0, 255)
+            return clean, wide
+    return cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA), mask
+
+
 def split(roi):
     """Return (clean, layer): layer over clean equals roi exactly, or (None, None) if there is no text."""
     dist = np.linalg.norm(roi.astype(np.float32) - backdrop_guess(roi), axis=2)
@@ -173,12 +225,10 @@ def split(roi):
     core = d8 > max(24, otsu)
     if core.sum() < 8:
         return None, None
-    r = max(2, round(roi.shape[0] * .03))
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-    mask = cv2.dilate((d8 > max(18, .4 * otsu)).astype(np.uint8), kernel)
-    if mask.all():
+    mask = segment(roi, d8, otsu, core)
+    if mask.all() or not mask.any():
         return None, None
-    clean = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
+    clean, mask = fill(roi, mask)
 
     o, b = roi.astype(np.float32), clean.astype(np.float32)
     ink = np.median(o[core], axis=0)
@@ -226,7 +276,7 @@ def extract(src, info, items, out):
             if t == it["start"]:
                 it["w"] = [media.LayerWriter(out / it[k], info["width"], info["height"], info["fps"])
                            for k in ("clean_file", "text_file")]
-                it["ink"] = 0
+                it["ink"], it["seen"] = 0, []
             for wr, img in zip(it["w"], (patch, layer)):
                 if img is not None:
                     canvas[y0:y1, x0:x1] = img
@@ -234,9 +284,17 @@ def extract(src, info, items, out):
                 canvas[y0:y1, x0:x1] = 0
             if layer is not None:
                 solid = layer[..., 3] > 200
-                if solid.sum() > it["ink"]:
-                    it["ink"] = int(solid.sum())
-                    it["rgb"] = np.median(layer[solid][:, :3], axis=0).astype(int).tolist()
+                if solid.any():
+                    rgb = np.median(layer[solid][:, :3], axis=0)
+                    # Letters only: solid pixels in the text colour, without stray specks.
+                    ys, xs = np.nonzero(solid & (np.abs(layer[..., :3] - rgb).max(2) < 60))
+                    if len(xs):
+                        (l, r), (u, d) = np.percentile(xs, (.5, 99.5)), np.percentile(ys, (.5, 99.5))
+                        it["seen"].append((t, x0 + l, y0 + u, x0 + r + 1, y0 + d + 1))
+                    if solid.sum() > it["ink"]:
+                        it["ink"] = int(solid.sum())
+                        it["density"] = it["ink"] / max(1, (r - l + 1) * (d - u + 1))
+                        it["rgb"] = rgb.astype(int).tolist()
             if t + 1 == it["end"]:
                 for wr in it.pop("w"):
                     wr.close()
@@ -253,6 +311,31 @@ def extract(src, info, items, out):
                 save(*queue.popleft().result())
         while queue:
             save(*queue.popleft().result())
+
+
+def motion(it):
+    """Resting ink box, and the few keyframes [frame, x, y] that describe how the text moves."""
+    if not it.get("seen"):
+        return [round(v) for v in it["best"]["box"]], [[it["start"], 0, 0]]
+    seen = np.array(it["seen"], float)
+    size = np.median(seen[:, 3:] - seen[:, 1:3], axis=0)
+    centre = (seen[:, 1:3] + seen[:, 3:]) / 2
+    rest = np.median(centre, axis=0)
+    pts = np.column_stack([seen[:, 0], centre - rest])
+    box = [*(rest - size / 2), *(rest + size / 2)]
+    if np.abs(pts[:, 1:]).max() < 2.5:
+        return [round(v) for v in box], [[it["start"], 0, 0]]
+
+    def simplify(a, b):
+        if b - a < 2:
+            return [a]
+        f = (pts[a:b + 1, 0] - pts[a, 0]) / (pts[b, 0] - pts[a, 0])
+        off = np.abs(pts[a:b + 1, 1:] - (pts[a, 1:] + f[:, None] * (pts[b, 1:] - pts[a, 1:]))).max(1)
+        k = a + int(off.argmax())
+        return [a] if off.max() < 2.5 else simplify(a, k) + simplify(k, b)
+
+    keep = simplify(0, len(pts) - 1) + [len(pts) - 1]
+    return [round(v) for v in box], [[int(pts[k, 0]), round(pts[k, 1], 1), round(pts[k, 2], 1)] for k in keep]
 
 
 # ---------- output ----------
@@ -299,28 +382,22 @@ def build(src, info, cuts, items, lanes, out, live):
     tl.write(out / ("timeline-live-text.xml" if live else "timeline.xml"))
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("video", type=Path)
-    ap.add_argument("-o", "--out", type=Path, required=True, help="new or empty folder")
-    ap.add_argument("--sample", type=float, default=.2, help="seconds between text reads (default 0.2)")
-    ap.add_argument("--min-score", type=float, default=.6, help="ignore text read with less confidence")
-    a = ap.parse_args()
+def reverse(video, out, sample=.2, min_score=.6):
     t0 = time.time()
-    info = media.probe(a.video)
+    info = media.probe(video)
     if info["avg_fps"] and abs(info["avg_fps"] / info["fps"] - 1) > .001:
-        sys.exit(f"Variable frame rate video ({float(info['avg_fps']):.3f} average, {float(info['fps']):.3f} "
-                 "nominal). Editors would drift. Convert it to a constant frame rate first.")
+        raise ValueError(f"variable frame rate video ({float(info['avg_fps']):.3f} average, "
+                         f"{float(info['fps']):.3f} nominal). run.py converts these for you.")
     if info["transfer"] in ("smpte2084", "arib-std-b67"):
-        sys.exit("HDR video is not supported yet: layers are 8-bit SDR.")
-    if a.out.exists() and any(a.out.iterdir()):
-        sys.exit(f"{a.out} is not empty. Choose a new folder.")
-    out = a.out.resolve()
+        raise ValueError("HDR video is not supported yet: layers are 8-bit SDR.")
+    if out.exists() and any(out.iterdir()):
+        raise ValueError(f"{out} is not empty. Choose a new folder.")
+    out = out.resolve()
     (out / "media").mkdir(parents=True, exist_ok=True)
-    src = out / "media" / a.video.name
-    shutil.copy2(a.video, src)
+    src = out / "media" / video.name
+    shutil.copy2(video, src)
 
-    cuts, samples, info["frames"] = analyse(src, info, max(1, round(a.sample * float(info["fps"]))), a.min_score)
+    cuts, samples, info["frames"] = analyse(src, info, max(1, round(sample * float(info["fps"]))), min_score)
     items = track_text(samples, cuts, info["frames"])
     lanes = assign_lanes(items)
     for n, it in enumerate(items, 1):
@@ -334,13 +411,29 @@ def main():
         f"{n}\n{srt_time(it['start'], info['fps'])} --> {srt_time(it['end'], info['fps'])}\n{it['best']['text']}\n"
         for n, it in enumerate(ordered, 1)), encoding="utf-8")
     (out / "project.json").write_text(json.dumps({
-        "source": f"media/{src.name}", "width": info["width"], "height": info["height"],
+        "source": f"media/{src.name}", "source_sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
+        "width": info["width"], "height": info["height"],
         "fps": str(info["fps"]), "frames": info["frames"], "cuts": cuts,
         "text": [{"text": it["best"]["text"], "start": it["start"], "end": it["end"],
                   "box": [round(v) for v in it["best"]["box"]], "rgb": it.get("rgb"),
+                  "lane": it["lane"], "weight": 900 if it.get("density", 0) > .5 else 700 if it.get("density", 0) > .28 else 400,
+                  **dict(zip(("ink", "path"), motion(it))),
                   "layer": it["text_file"], "clean": it["clean_file"]} for it in ordered],
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"{info['frames']} frames, {len(cuts)} shots, {len(items)} text layers in {time.time() - t0:.1f}s -> {out}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("video", type=Path)
+    ap.add_argument("-o", "--out", type=Path, required=True, help="new or empty folder")
+    ap.add_argument("--sample", type=float, default=.2, help="seconds between text reads (default 0.2)")
+    ap.add_argument("--min-score", type=float, default=.6, help="ignore text read with less confidence")
+    a = ap.parse_args()
+    try:
+        reverse(a.video, a.out, a.sample, a.min_score)
+    except (ValueError, RuntimeError) as e:
+        sys.exit(f"Failed: {e}")
 
 
 if __name__ == "__main__":

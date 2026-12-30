@@ -1,0 +1,223 @@
+{
+  "source": "media/late-noodles.mp4",
+  "source_sha256": "c6e9a0d43304e497cc917d009a18984e4fbe5cb0486386f9a418d76b831b6a7b",
+  "width": 960,
+  "height": 540,
+  "fps": "30",
+  "frames": 180,
+  "cuts": [
+    0,
+    60,
+    120
+  ],
+  "text": [
+    {
+      "text": "OPEN LATE",
+      "start": 0,
+      "end": 60,
+      "box": [
+        64,
+        95,
+        516,
+        154
+      ],
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "lane": 0,
+      "weight": 900,
+      "ink": [
+        66,
+        98,
+        510,
+        149
+      ],
+      "path": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "layer": "media/text001.mov",
+      "clean": "media/text001-clean.mov"
+    },
+    {
+      "text": "UNTIL THE POT IS EMPTY",
+      "start": 0,
+      "end": 60,
+      "box": [
+        66,
+        200,
+        464,
+        222
+      ],
+      "rgb": [
+        242,
+        184,
+        55
+      ],
+      "lane": 1,
+      "weight": 700,
+      "ink": [
+        67,
+        201,
+        460,
+        221
+      ],
+      "path": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "layer": "media/text002.mov",
+      "clean": "media/text002-clean.mov"
+    },
+    {
+      "text": "FRESH",
+      "start": 60,
+      "end": 120,
+      "box": [
+        128,
+        219,
+        416,
+        282
+      ],
+      "rgb": [
+        23,
+        51,
+        78
+      ],
+      "lane": 0,
+      "weight": 900,
+      "ink": [
+        100,
+        221,
+        386,
+        278
+      ],
+      "path": [
+        [
+          60,
+          -44.2,
+          0.0
+        ],
+        [
+          119,
+          44.2,
+          0.0
+        ]
+      ],
+      "layer": "media/text003.mov",
+      "clean": "media/text003-clean.mov"
+    },
+    {
+      "text": "NOODLES",
+      "start": 60,
+      "end": 120,
+      "box": [
+        101,
+        319,
+        522,
+        382
+      ],
+      "rgb": [
+        23,
+        50,
+        78
+      ],
+      "lane": 1,
+      "weight": 900,
+      "ink": [
+        102,
+        321,
+        518,
+        378
+      ],
+      "path": [
+        [
+          60,
+          -44.2,
+          0.0
+        ],
+        [
+          119,
+          44.2,
+          0.0
+        ]
+      ],
+      "layer": "media/text004.mov",
+      "clean": "media/text004-clean.mov"
+    },
+    {
+      "text": "SEE YOU",
+      "start": 120,
+      "end": 180,
+      "box": [
+        61,
+        194,
+        434,
+        260
+      ],
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "lane": 0,
+      "weight": 900,
+      "ink": [
+        67,
+        200,
+        429,
+        254
+      ],
+      "path": [
+        [
+          120,
+          0,
+          0
+        ]
+      ],
+      "layer": "media/text005.mov",
+      "clean": "media/text005-clean.mov"
+    },
+    {
+      "text": "AT NINE",
+      "start": 120,
+      "end": 180,
+      "box": [
+        57,
+        298,
+        412,
+        367
+      ],
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "lane": 1,
+      "weight": 900,
+      "ink": [
+        66,
+        305,
+        405,
+        359
+      ],
+      "path": [
+        [
+          120,
+          0,
+          0
+        ]
+      ],
+      "layer": "media/text006.mov",
+      "clean": "media/text006-clean.mov"
+    }
+  ]
+}

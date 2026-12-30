@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pixel-reverse": {
+      "command": "python",
+      "args": ["skills/pixel-reverse/scripts/run.py", "--mcp"]
+    }
+  }
+}

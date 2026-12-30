@@ -77,16 +77,16 @@ def compare(original, xml):
     info, tl, problems = media.probe(original), timeline.read(xml), []
     for k in ("width", "height", "fps"):
         if info[k] != tl[k]:
-            problems.append(f"{k} is {tl[k]}, original is {info[k]}")
+            problems.append(f"E0103: {k} is {tl[k]}, original is {info[k]}")
     if problems:
         return {"identical": False, "problems": problems}
     if bool(info["audio"]) != any(tl["audio"]):
-        problems.append("audio track missing" if info["audio"] else "audio track that the original does not have")
+        problems.append("E0104: audio track missing" if info["audio"] else "E0104: audio track that the original does not have")
     for tr in tl["audio"]:
         if not (len(tr) == 1 and tr[0]["enabled"] and tr[0]["start"] == tr[0]["in"] and tr[0]["end"] == tl["frames"]
                 and tr[0]["start"] == 0 and media.probe(tr[0]["file"])["audio"] == info["audio"]
                 and audio_md5(tr[0]["file"]) == audio_md5(original)):
-            problems.append("audio is not the original, in sync, end to end")
+            problems.append("E0104: audio is not the original, in sync, end to end")
     worst, bad, n = 0, [], 0
     built = composite(tl)
     for n, want in enumerate(media.read_frames(original, info), 1):
@@ -97,9 +97,9 @@ def compare(original, xml):
             worst = max(worst, int(np.abs(got.astype(int) - want).max()))
             bad.append(n - 1)
     if n != tl["frames"]:
-        problems.append(f"timeline has {tl['frames']} frames, original has {n}")
+        problems.append(f"E0103: timeline has {tl['frames']} frames, original has {n}")
     if bad:
-        problems.append(f"{len(bad)} frames differ, first at frame {bad[0]}, worst channel error {worst}/255")
+        problems.append(f"E0102: {len(bad)} frames differ, first at frame {bad[0]}, worst channel error {worst}/255")
     layers = sum(c["name"].startswith("TEXT: ") for tr in tl["video"] for c in tr)
     return {"identical": not problems, "frames": n, "shots": len(tl["video"][0]), "text_layers": layers,
             "different_frames": len(bad), "max_error": worst, "problems": problems}

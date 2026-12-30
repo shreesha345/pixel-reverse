@@ -1,4 +1,7 @@
 .venv/
 __pycache__/
 out/
-tests/work/
+reversed/
+work/
+work_checks/
+report.json

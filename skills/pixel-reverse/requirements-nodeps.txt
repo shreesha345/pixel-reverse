@@ -1,0 +1,2 @@
+# Installed with --no-deps: it asks for the GUI build of OpenCV, which fails on servers.
+rapidocr-onnxruntime==1.4.4

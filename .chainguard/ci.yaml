@@ -1,20 +1,20 @@
 version: 1
 environment:
-  packages: [python-3.12, py3.12-pip, ffmpeg, libstdc++, libgomp]
+  packages: [python-3.12, py3.12-pip, ffmpeg, git, libstdc++, libgomp]
+  vars:
+    TMPDIR: /var/tmp
+    PIXEL_REVERSE_HOME: /var/tmp/pixel-reverse
 checks:
-  pixel-match:
-    description: Reverses test videos into editable timelines, rebuilds them and fails if any pixel differs from the original.
-    timeout: 15m
+  evals:
+    description: Tests the tool itself. Good videos must match pixel for pixel, and every kind of broken project must be caught.
+    cmd: python3.12 skills/pixel-reverse/scripts/run.py --evals
+    timeout: 20m
     resources: medium
-    vars:
-      TMPDIR: /var/tmp
-    steps:
-      - name: install
-        script: |
-          python3.12 -m venv /var/tmp/venv
-          /var/tmp/venv/bin/pip install -q -r requirements.txt
-          /var/tmp/venv/bin/pip install -q --no-deps rapidocr-onnxruntime==1.4.4
-      - name: evals
-        cmd: /var/tmp/venv/bin/python tests/test_reverse.py
-    network:
+    network: &pypi
       egress: ["pypi.org:443", "files.pythonhosted.org:443"]
+  reversed-videos:
+    description: Runs the strict checks on every reversed video in this repository.
+    cmd: python3.12 skills/pixel-reverse/scripts/run.py --check .
+    timeout: 20m
+    resources: medium
+    network: *pypi

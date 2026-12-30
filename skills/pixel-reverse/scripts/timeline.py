@@ -140,7 +140,15 @@ class Timeline:
 def read(path):
     """Return the facts an editor would take from the file."""
     seq = ET.parse(path).getroot().find("sequence")
-    files = {f.get("id"): from_url(f.findtext("pathurl")) for f in seq.iter("file") if f.find("pathurl") is not None}
+    here = Path(path).resolve().parent
+
+    def locate(url):
+        """Editors need absolute paths. If the project was moved or cloned, look in its own media folder."""
+        p = from_url(url)
+        local = here / "media" / p.name
+        return local if local.is_file() else p
+
+    files = {f.get("id"): locate(f.findtext("pathurl")) for f in seq.iter("file") if f.find("pathurl") is not None}
 
     def tracks(kind):
         out = []

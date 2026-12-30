@@ -7,4 +7,6 @@ pyyaml==6.0.2
 pillow==11.3.0
 six==1.17.0
 tqdm==4.67.1
-# rapidocr is installed separately with --no-deps: it asks for the GUI build of OpenCV
+mcp==1.30.0
+# Not pinned to one version: video sites change often and old releases stop working.
+yt-dlp[default]

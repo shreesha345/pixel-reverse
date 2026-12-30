@@ -1,7 +1,8 @@
 """End-to-end evals on videos made here, so nothing copyrighted is needed.
 
-  python tests/test_reverse.py
+  python run.py --evals
 """
+import os
 import re
 import shutil
 import subprocess
@@ -14,10 +15,11 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / "tests" / "work"
-sys.path.insert(0, str(ROOT / "skill" / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent  # the skill folder
+WORK = Path(os.environ.get("PIXEL_REVERSE_EVALS", ROOT / "evals")) / "work"
+sys.path.insert(0, str(ROOT / "scripts"))
 import media  # noqa: E402
+import reverse  # noqa: E402
 import timeline  # noqa: E402
 import verify  # noqa: E402
 
@@ -47,7 +49,13 @@ def moving(t, w, h):
 
 
 def notext(t, w, h):
-    return np.dstack([np.full((h, w), 40 + t, np.uint8), np.full((h, w), 90, np.uint8), np.tile(np.arange(w) % 200, (h, 1)).astype(np.uint8)])
+    """No text, but steam-like curves that a text reader takes for letters."""
+    img = np.dstack([np.full((h, w), 40 + t, np.uint8), np.full((h, w), 90, np.uint8), np.tile(np.arange(w) % 200, (h, 1)).astype(np.uint8)])
+    img = np.ascontiguousarray(img)
+    for i in range(3):
+        y = np.arange(200, 340, 4)
+        cv2.polylines(img, [np.column_stack([110 + 55 * i + 12 * np.sin(y / 22 + t / 12 + i), y]).astype(np.int32)], False, (251, 227, 164), 12, cv2.LINE_AA)
+    return img
 
 
 CASES = {  # name: (draw, frames, fps, size, audio)
@@ -57,20 +65,24 @@ CASES = {  # name: (draw, frames, fps, size, audio)
 }
 
 
+# Colour names that ffprobe reports but ffmpeg's scaler does not accept.
+TAGS = {"notext": ["-colorspace", "bt470bg"], "moving": ["-colorspace", "bt2020nc"]}
+
+
 def make(name):
     draw, frames, fps, (w, h), audio = CASES[name]
     path = WORK / f"{name}.mp4"
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", fps, "-i", "-"]
     if audio:
         cmd += ["-f", "lavfi", "-t", str(frames / float(media.Fraction(fps))), "-i", "sine=440:r=48000", "-c:a", "aac", "-ac", "2"]
-    cmd += ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", str(path)]
+    cmd += ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", *TAGS.get(name, []), str(path)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     for t in range(frames):
         p.stdin.write(draw(t, w, h).tobytes())
     p.stdin.close()
     assert p.wait() == 0
     out = WORK / name
-    r = subprocess.run([sys.executable, str(ROOT / "skill/scripts/reverse.py"), str(path), "-o", str(out)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/reverse.py"), str(path), "-o", str(out)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return name, path, out
 
@@ -126,7 +138,20 @@ class MustPass(unittest.TestCase):
             tl = timeline.read(P[name][1])
             for t, got in enumerate(verify.composite(tl, skip=["TEXT: "])):
                 worst = cv2.blur(np.abs(got.astype(np.float32) - truth[t]).mean(2), (9, 9)).max()
-                self.assertLess(worst, 25, f"{name} frame {t}: text still visible")
+                self.assertLess(worst, 9, f"{name} frame {t}: text still visible")
+
+    def test_quality_never_drops(self):
+        for kind, limits in QUALITY.items():
+            with self.subTest(kind):
+                img, truth = still(kind)
+                small = cv2.imdecode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1], cv2.IMREAD_COLOR)
+                roi, want = small[110:220, 60:560], truth[110:220, 60:560]
+                patch, layer = reverse.split(roi)
+                clean = media.over(roi, patch)
+                self.assertTrue(np.array_equal(media.over(clean, layer), roi), "layers do not add up")
+                error = np.abs(clean.astype(np.float32) - want).mean(2)
+                got = round(float(error.mean()), 2), round(float(cv2.blur(error, (9, 9)).max()), 1)
+                self.assertTrue(got[0] <= limits[0] and got[1] <= limits[1], f"{kind}: {got} is worse than {limits}")
 
     def test_text_layer_is_really_transparent(self):
         for c in (c for tr in timeline.read(P["flat"][1])["video"] for c in tr if c["name"].startswith("TEXT")):
@@ -134,6 +159,33 @@ class MustPass(unittest.TestCase):
             solid = (f[..., 3] > 200).mean()
             self.assertGreater(solid, .005)
             self.assertLess(solid, .12)
+
+
+def still(kind):
+    """One picture with text, and the same picture without it."""
+    h, w = 360, 640
+    if kind == "busy":
+        img = cv2.GaussianBlur(np.random.default_rng(5).integers(0, 256, (h, w, 3)).astype(np.uint8), (0, 0), 6)
+        img = cv2.normalize(img, None, 20, 170, cv2.NORM_MINMAX)
+        cv2.rectangle(img, (300, 0), (420, 360), (150, 60, 40), -1)
+        cv2.circle(img, (180, 150), 70, (40, 110, 60), -1)
+    else:
+        img = np.full((h, w, 3), (60, 130, 110), np.uint8)
+    im = Image.fromarray(img)
+    d = ImageDraw.Draw(im)
+    if kind == "outline":
+        d.text((80, 130), "HELLO WORLD", font=FONT, fill=(255, 220, 0), stroke_width=4, stroke_fill=(0, 0, 0))
+    elif kind == "two colours":
+        d.text((80, 130), "HELLO", font=FONT, fill=(255, 255, 255))
+        d.text((315, 130), "WORLD", font=FONT, fill=(200, 30, 30))
+    else:
+        d.text((80, 130), "HELLO WORLD", font=FONT, fill=(255, 255, 255))
+    return np.array(im), img
+
+
+# kind: (mean error, worst 9x9 patch) allowed in the cleaned picture, out of 255.
+# Set just above what the tool reaches today. Lower them when it improves; never raise them.
+QUALITY = {"plain": (.4, .9), "outline": (.4, .9), "two colours": (.4, 1.1), "busy": (2.9, 36)}
 
 
 class MustFail(unittest.TestCase):
