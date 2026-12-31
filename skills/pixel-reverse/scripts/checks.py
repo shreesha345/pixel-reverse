@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import media
+import score
 import timeline
 import verify
 
@@ -42,10 +43,13 @@ CODES = {
     "E0401": ("the project loads something from an unapproved address", "Save the file inside the project and use a relative path."),
     "E0402": ("the project contains what looks like a secret", "Remove it, then revoke it: it may already be public."),
     "E0403": ("the project contains a file that does not belong", "Remove it, or keep it outside the project folder."),
+    "E0501": ("a frame of the rebuilt video does not look enough like the original", "Look at the frames named here. Fix the rebuild, never the pass mark or the original."),
+    "E0502": ("the rebuilt video is a copy of the original", "Render the rebuilt video from your own project."),
     "E0900": ("a check could not finish, which counts as a failure", "Fix the cause shown. A check that did not run is never a pass."),
 }
 FIELDS = {"source": str, "source_sha256": str, "width": int, "height": int, "fps": str, "frames": int, "cuts": list, "text": list}
 TEXT_FIELDS = {"text": str, "start": int, "end": int, "box": list, "rgb": list, "lane": int, "weight": int, "ink": list, "path": list, "layer": str, "clean": str}
+REBUILD_FIELDS = {"original": str, "rebuilt": str, "original_sha256": str}
 GSAP = "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"
 MAX_CLEAN_ERROR = 3.0  # mean channel error, out of 255, that H.264 may add to clean.mp4
 SECRETS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}|\bgithub_pat_\w{40,}"
@@ -117,29 +121,35 @@ def load(root):
     return p
 
 
-# ---------- the checks: each yields Bad for every problem it finds ----------
-
-def original(root):
-    """The original is the video that was reversed, and this change did not swap it."""
-    p = load(root)
-    if sha256(root / p["source"]) != p["source_sha256"]:
-        yield Bad("E0004", "its contents changed after it was reversed", p["source"])
+def not_swapped(root, manifest, key, now, file):
+    """On a pull request, the original must be the one the base branch has."""
     base = os.environ.get("CHAINGUARD_BASE_REVISION")
     if base:
         def git(*args):
             return subprocess.run(["git", "-c", "safe.directory=*", "-C", str(root), *args], capture_output=True, stdin=subprocess.DEVNULL)
         if git("cat-file", "-e", f"{base}^{{commit}}").returncode:
             raise Bad("E0900", f"base commit {base} is not available, so the original cannot be compared with it")
-        old = git("show", f"{base}:./project.json")
-        if old.returncode == 0 and json.loads(old.stdout).get("source_sha256") != p["source_sha256"]:
-            yield Bad("E0004", "this change replaces the original with a different video", p["source"])
+        old = git("show", f"{base}:./{manifest}")
+        if old.returncode == 0 and json.loads(old.stdout).get(key) != now:
+            yield Bad("E0004", "this change replaces the original with a different video", file)
 
 
-def pixel_match(root):
+# ---------- the checks: each yields Bad for every problem it finds ----------
+
+def original(root, scores):
+    """The original is the video that was reversed, and this change did not swap it."""
+    p = load(root)
+    if sha256(root / p["source"]) != p["source_sha256"]:
+        yield Bad("E0004", "its contents changed after it was reversed", p["source"])
+    yield from not_swapped(root, "project.json", "source_sha256", p["source_sha256"], p["source"])
+
+
+def pixel_match(root, scores):
     """The timeline rebuilds the original: every pixel, frame and sound sample."""
     p = load(root)
     try:
         result = verify.compare(root / p["source"], root / "timeline.xml")
+        scores.update(result.get("score", {}))
         tl = timeline.read(root / "timeline.xml")
     except (ValueError, RuntimeError, OSError, AttributeError, KeyError, TypeError, SyntaxError) as e:
         yield Bad("E0101", f"{type(e).__name__}: {e}", "timeline.xml")
@@ -155,7 +165,7 @@ def pixel_match(root):
         yield Bad("E0203", f"does not line up: {', '.join(odd[:4]) or 'shots'}", "timeline.xml")
 
 
-def clean_edit(root):
+def clean_edit(root, scores):
     """Hiding the text really removes it, and the text layers really hold text."""
     p = load(root)
 
@@ -226,7 +236,7 @@ class _Page(HTMLParser):
             self.cur = None
 
 
-def hyperframes_page(root):
+def hyperframes_page(root, scores):
     """The HyperFrames page holds the same shots, words and timing."""
     from hyperframes import seconds
     p, page = load(root), _Page()
@@ -252,7 +262,7 @@ def hyperframes_page(root):
             yield Bad("E0301", f"{name}: expected {want}, found {got}", "hyperframes/index.html")
 
 
-def safe(root):
+def safe(root, scores):
     """No secrets, no unapproved addresses, no stray files."""
     p = load(root)
     allowed = {"project.json", "report.json", "timeline.xml", "timeline-live-text.xml", "captions.srt", "hyperframes/index.html",
@@ -272,13 +282,35 @@ def safe(root):
                     yield Bad("E0401", url[:120], rel)
 
 
-CHECKS = {"original": original, "pixel-match": pixel_match, "clean-edit": clean_edit, "hyperframes": hyperframes_page, "safe": safe}
+def rebuilt_score(root, scores):
+    """A video an agent rebuilt with any tool: every frame is scored against the original and must reach the pass mark."""
+    try:
+        p = json.loads((root / "rebuild.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Bad("E0001", f"cannot read rebuild.json: {e}", "rebuild.json") from e
+    _shape(p, REBUILD_FIELDS, "rebuild")
+    original, rebuilt = inside(root, p["original"]), inside(root, p["rebuilt"])
+    if sha256(original) != p["original_sha256"]:
+        yield Bad("E0004", "its contents changed after it was first scored", p["original"])
+    yield from not_swapped(root, "rebuild.json", "original_sha256", p["original_sha256"], p["original"])
+    result, _ = score.compare(original, rebuilt)
+    scores.update(result)
+    for problem in result["problems"]:
+        yield Bad("E0103", problem, p["rebuilt"])
+    if result["frames"] and result["average"] == 100:
+        yield Bad("E0502", "every pixel of every frame is identical", p["rebuilt"])
+    for r in [] if result["problems"] else result["frames_below"][:20]:
+        where = f"frame {r['first']}" if r["first"] == r["last"] else f"frames {r['first']} to {r['last']}"
+        yield Bad("E0501", f"{where}: scored {r['lowest']}, the pass mark is {score.PASS_MARK}", p["rebuilt"])
+
+
+CHECKS = {"original": original, "pixel-match": pixel_match, "clean-edit": clean_edit, "hyperframes": hyperframes_page, "safe": safe, "score": rebuilt_score}
 
 
 def find_projects(root):
     """Project folders under root. A folder with only half a project still counts, so it fails instead of hiding."""
     root, found = Path(root).resolve(), set()
-    for name in ("project.json", "timeline-live-text.xml"):
+    for name in ("project.json", "timeline-live-text.xml", "rebuild.json"):
         for f in [root / name, *root.rglob(name)]:
             parts = f.relative_to(root).parts
             if not f.is_file() or any(p in ("node_modules", ".git", ".venv", ".pixel-reverse") for p in parts):
@@ -287,21 +319,25 @@ def find_projects(root):
                 # Other tools use project.json too. Only ours has a source_sha256.
                 if '"source_sha256"' not in f.read_text(encoding="utf-8", errors="replace"):
                     continue
+            if name == "rebuild.json" and '"original_sha256"' not in f.read_text(encoding="utf-8", errors="replace"):
+                continue
             found.add(f.parent)
     return sorted(found)
 
 
-def check_project(root, only=None):
-    """Run the checks. Returns a list of errors; empty means everything passed."""
-    root, errors = Path(root).resolve(), []
-    names = list(only or CHECKS)
+def check_project(root, only=None, scores=None):
+    """Run the checks. Returns a list of errors; empty means everything passed. Fills `scores` with the frame scores."""
+    root, errors, scores = Path(root).resolve(), [], {} if scores is None else scores
+    rebuilt = (root / "rebuild.json").is_file()
+    reversed_ = not rebuilt or (root / "project.json").is_file()
+    names = list(only or [n for n in CHECKS if (rebuilt if n == "score" else reversed_)])
     for name in names:
         if name not in CHECKS:
             raise ValueError(f"unknown check {name!r}. Known checks: {', '.join(CHECKS)}")
 
     def run(name):
         try:
-            return list(CHECKS[name](root))
+            return list(CHECKS[name](root, scores))
         except Bad as e:
             return [e]
         except Exception as e:  # a crash must never look like a pass
@@ -324,9 +360,13 @@ def main():
     if not projects:
         print("No reversed videos here. Nothing to check.")
         return 0
+    table = ["| Video | Result | Lowest frame | Average | Frames |", "|---|---|---|---|---|"]
     for root in projects:
-        rel = root.relative_to(base).as_posix()
-        errors = check_project(root, a.only)
+        rel, scores = root.relative_to(base).as_posix(), {}
+        errors = check_project(root, a.only, scores)
+        if scores.get("frames"):
+            print(f"{rel}: {scores['frames']} frames compared, lowest score {scores['score']} (frame {scores['lowest_frame']}), average {scores['average']}")
+            table.append(f"| {rel.replace('|', ' ')} | {'failed' if errors else 'passed'} | {scores['score']} | {scores['average']} | {scores['frames']} |")
         total += len(errors)
         print(f"{rel}: {'ok' if not errors else f'{len(errors)} error(s)'}")
         for e in errors:
@@ -334,6 +374,9 @@ def main():
             print(f"\nerror[{e['code']}]: {e['problem']}\n  --> {where}\n   |  {e['detail']}\n   = help: {e['help']}\n")
             detail = e["detail"].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print(f"::error file={where},title={e['code']} {e['check']}::{e['problem']}: {detail}")
+    if len(table) > 2:
+        print("\n".join(["::sandbox-summary::", "### Frame scores, 0 to 100", "", *table, "", "Reversed projects must also match every pixel. "
+                         f"Rebuilt videos need {score.PASS_MARK} on every frame.", "::end-sandbox-summary::"]))
     return 1 if total else 0
 
 

@@ -148,18 +148,50 @@ def free_folder(base):
 
 
 def evals():
-    """Run both eval suites side by side in a temporary folder."""
+    """Run the eval suites side by side in a temporary folder."""
     with tempfile.TemporaryDirectory(prefix="pixel-reverse-evals-", ignore_cleanup_errors=True) as tmp:
         env = {**os.environ, "PIXEL_REVERSE_EVALS": tmp}
-        suites = [subprocess.Popen([sys.executable, str(HERE.parent / "evals" / f)], env=env, text=True, encoding="utf-8",
+        tests = [HERE.parent / "evals/test_reverse.py", HERE.parent / "evals/test_checks.py"]
+        hosted = HERE.parents[2] / "hosting/test_app.py"  # only in the full repository
+        tests += [hosted] if hosted.is_file() else []
+        suites = [subprocess.Popen([sys.executable, str(f)], env=env, text=True, encoding="utf-8",
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                  for f in ("test_reverse.py", "test_checks.py")]
+                  for f in tests]
         with ThreadPoolExecutor() as pool:
             for text in pool.map(lambda p: p.communicate()[0], suites):
                 print(text)
         failed = sum(p.returncode != 0 for p in suites)
     print("EVALS FAILED" if failed else "ALL EVALS PASSED")
     return 1 if failed else 0
+
+
+def score_pair(original, rebuilt, out):
+    """Score a rebuilt video, and with `out` keep both videos in a folder that the checks can score again."""
+    import checks
+    import score
+    for f in (original, rebuilt):
+        if not f.is_file():
+            sys.exit(f"No such file: {f}")
+    if out and out.exists():
+        sys.exit(f"{out} already exists. Choose a new folder.")
+    try:
+        result, worst = score.compare(original, rebuilt)
+    except (ValueError, RuntimeError) as e:
+        sys.exit(f"Failed: {e}")
+    if worst:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        picture = CACHE / "worst-frame.png"
+        score.side_by_side(worst, picture)
+        result["picture"] = str(picture)  # original, rebuilt, difference
+    if out:
+        out.mkdir(parents=True)
+        names = {"original": f"original{original.suffix.lower()}", "rebuilt": f"rebuilt{rebuilt.suffix.lower()}"}
+        shutil.copy(original, out / names["original"])
+        shutil.copy(rebuilt, out / names["rebuilt"])
+        (out / "rebuild.json").write_text(json.dumps({**names, "original_sha256": checks.sha256(original)}, indent=2), encoding="utf-8")
+        result["folder"] = str(out.resolve())
+    print(json.dumps(result, indent=2))
+    return 0 if result["passed"] else 1
 
 
 def work(a):
@@ -178,6 +210,8 @@ def work(a):
         import checks
         sys.argv = ["checks.py", a.check]
         return checks.main()
+    if a.score:
+        return score_pair(*map(Path, a.score), a.out)
     import checks
     import hyperframes
     import reverse
@@ -218,10 +252,11 @@ def main():
     ap.add_argument("--min-score", type=float, default=.6, help="ignore text read with less confidence")
     ap.add_argument("--setup", action="store_true", help="only set up, do not process a video")
     ap.add_argument("--check", metavar="FOLDER", help="run the strict checks on a project or repo")
+    ap.add_argument("--score", nargs=2, metavar=("ORIGINAL", "REBUILT"), help="score every frame of a video you rebuilt")
     ap.add_argument("--evals", action="store_true", help="run the eval suites that test this tool itself")
     ap.add_argument("--mcp", action="store_true", help="start the MCP server")
     a = ap.parse_args()
-    if not (a.video or a.setup or a.check or a.mcp or a.evals):
+    if not (a.video or a.setup or a.check or a.mcp or a.evals or a.score):
         ap.error("give me a video link or file")
     if os.environ.get("PIXEL_REVERSE_INSIDE") != "1":
         env = {**os.environ, "PIXEL_REVERSE_INSIDE": "1", "PYTHONUTF8": "1"}

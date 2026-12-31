@@ -2,7 +2,7 @@
 
   python verify.py original.mp4 out/my-video/timeline.xml
 
-Exit 0 only if every frame is identical. Needs numpy and ffmpeg, nothing else.
+Exit 0 only if every frame is identical. Needs numpy, OpenCV and ffmpeg.
 """
 import argparse
 import json
@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 import media
+import score
 import timeline
 
 
@@ -119,13 +120,15 @@ def compare(original, xml):
                 and tr[0]["start"] == 0 and media.probe(tr[0]["file"])["audio"] == info["audio"]
                 and audio_md5(tr[0]["file"]) == audio_md5(original)):
             problems.append("E0104: audio is not the original, in sync, end to end")
-    worst, bad, n = 0, [], 0
+    worst, bad, n, scores = 0, [], 0, []
     built = composite(tl)
     for n, want in enumerate(media.read_frames(original, info), 1):
         got = next(built, None)
+        scores.append(100.0 if got is not None and np.array_equal(got, want) else 0.0)
         if got is None:
             continue
-        if not np.array_equal(got, want):
+        if not scores[-1]:
+            scores[-1] = score.frame_score(want, got)
             worst = max(worst, int(np.abs(got.astype(int) - want).max()))
             bad.append(n - 1)
     if n != tl["frames"]:
@@ -134,7 +137,7 @@ def compare(original, xml):
         problems.append(f"E0102: {len(bad)} frames differ, first at frame {bad[0]}, worst channel error {worst}/255")
     layers = sum(c["name"].startswith("TEXT: ") for tr in tl["video"] for c in tr)
     return {"identical": not problems, "frames": n, "shots": len(tl["video"][0]), "text_layers": layers,
-            "different_frames": len(bad), "max_error": worst, "problems": problems}
+            "different_frames": len(bad), "max_error": worst, "problems": problems, "score": score.summary(scores)}
 
 
 def audio_md5(path):

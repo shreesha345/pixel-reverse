@@ -1,0 +1,4 @@
+**
+!skills/pixel-reverse/scripts/*.py
+!skills/pixel-reverse/requirements*.txt
+!hosting/app.py

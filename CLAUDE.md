@@ -50,8 +50,13 @@ Everything a user installs is in `skills/pixel-reverse/`:
 - `scripts/verify.py`: rebuilds the video from `timeline.xml` and compares every pixel
 - `scripts/hyperframes.py`: writes the HyperFrames project
 - `scripts/checks.py`: the strict checks and their error codes
+- `scripts/score.py`: 0 to 100 per frame for videos rebuilt with other tools (`rebuild.json` marks such a folder). Lowest frame decides, `PASS_MARK` may only go up. Reversed projects must still be pixel-identical
 - `scripts/mcp_server.py`: MCP server. Child processes need `stdin=DEVNULL`, or it hangs on Windows
 - `evals/`: tests of the tool itself
+
+`hosting/`: the server for other people. Results only: it must never hand out the skill or how it works (decided by the user, 2026-12-31), and it stays locked without `PIXEL_REVERSE_KEY`.
+- Live on the user's Vercel at pixel-reverse.vercel.app, scoring only. That free account also runs client websites and shares 4 CPU hours a month with them, so never open it without a key
+- `Dockerfile` also reverses. It was built and tested on 2026-12-31. `hosting/test_app.py` runs with `--evals`
 
 Also: `.chainguard/ci.yaml` (our checks), `template/chainguard/` (for other repos; Checks allows only one `.chainguard` folder per repo), `examples/late-noodles` (a real result), `docs/` (GitHub Pages site; rebuild its assets with `docs/build_page_assets.py`).
 

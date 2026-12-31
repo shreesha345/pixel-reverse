@@ -86,6 +86,29 @@ def git_swap(root):
     os.environ["CHAINGUARD_BASE_REVISION"] = base
 
 
+def rebuilt(root, change=lambda f, n: f, frames=60, copy=False):
+    """Turn the project into a rebuilt video: the same pictures drawn by "someone else", encoded with normal losses."""
+    video = root.with_name(root.name + "-original.mp4")
+    shutil.move(root / "media/flat.mp4", video)
+    shutil.rmtree(root)
+    root.mkdir()
+    shutil.move(video, root / "original.mp4")
+    info = media.probe(root / "original.mp4")
+    if copy:
+        shutil.copy(root / "original.mp4", root / "rebuilt.mp4")
+    else:
+        out = [change(f.copy(), n) for n, f in enumerate(media.read_frames(root / "original.mp4", info))][:frames]
+        h, w = out[0].shape[:2]
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(info["fps"]), "-i", "-", "-vf",
+                        "scale=out_color_matrix=smpte170m", "-colorspace", "smpte170m", "-crf", "20", "-pix_fmt", "yuv420p", str(root / "rebuilt.mp4")],
+                       input=b"".join(f.tobytes() for f in out), check=True)
+    (root / "rebuild.json").write_text(json.dumps({"original": "original.mp4", "rebuilt": "rebuilt.mp4", "original_sha256": checks.sha256(root / "original.mp4")}))
+
+
+def small_word(f, n):
+    return made.words(f, "oops", (380, 260), (128, 128, 128)) if n == 31 else f
+
+
 X, H = "timeline.xml", "hyperframes/index.html"
 # (what is broken, check to run, how to break it, the exact codes that must be reported)
 BROKEN = [
@@ -118,6 +141,14 @@ BROKEN = [
     ("tracking script on the page", "safe", lambda r: edit(r / H, lambda s: s.replace("</body>", '<script src="//evil.example/x.js"></script></body>')), {"E0401"}),
     ("another library version", "safe", lambda r: edit(r / H, lambda s: s.replace("gsap@3.14.2", "gsap@latest")), {"E0401"}),
     ("key pasted into the captions", "safe", lambda r: edit(r / "captions.srt", lambda s: s + "ghp_" + "a1" * 20), {"E0402"}),
+    ("rebuilt video has one wrong word in one frame", "score", lambda r: rebuilt(r, small_word), {"E0501"}),
+    ("rebuilt video moved by three pixels", "score", lambda r: rebuilt(r, lambda f, n: np.roll(f, 3, 1)), {"E0501"}),
+    ("rebuilt video has the wrong colours", "score", lambda r: rebuilt(r, lambda f, n: f[..., ::-1].copy()), {"E0501"}),
+    ("rebuilt video is one frame short", "score", lambda r: rebuilt(r, frames=59), {"E0103"}),
+    ("rebuilt video has another size", "score", lambda r: rebuilt(r, lambda f, n: f[:-2].copy()), {"E0103"}),
+    ("rebuilt video is the original again", "score", lambda r: rebuilt(r, copy=True), {"E0502"}),
+    ("original of a rebuild edited", "score", lambda r: (rebuilt(r), (r / "original.mp4").write_bytes((r / "original.mp4").read_bytes() + b"\0")), {"E0004"}),
+    ("rebuild manifest names its own pass mark", "score", lambda r: (rebuilt(r), edit(r / "rebuild.json", lambda s: s.replace("{", '{"pass_mark": 1, ', 1))), {"E0001"}),
     ("stray program", "safe", lambda r: (r / "media/setup.exe").write_bytes(b"MZ"), {"E0403"}),
 ]
 
@@ -138,6 +169,30 @@ class Strict(unittest.TestCase):
         self.assertEqual(p["cuts"], [0, 24, 48])
         self.assertEqual([t["text"] for t in p["text"]], ["it is about speed", "explain", "HALF RED", "the last", "words"])
         self.assertEqual(checks.check_project(WORK / "fast"), [])
+
+    def test_reversed_project_scores_100(self):
+        scores = {}
+        checks.check_project(WORK / "flat", ["pixel-match"], scores)
+        self.assertEqual((scores["score"], scores["average"], scores["frames"]), (100, 100, 60))
+
+    def test_good_rebuild_passes(self):
+        """Normal compression is not a mistake. The score is on the pull request, and on the command line."""
+        root = self.copy("rebuild good")
+        rebuilt(root)
+        self.assertEqual(checks.check_project(root), [])
+        r = subprocess.run([sys.executable, str(RUN.with_name("checks.py")), str(root)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("::sandbox-summary::", r.stdout)
+        env = {**os.environ, "PIXEL_REVERSE_INSIDE": "1", "PIXEL_REVERSE_HOME": str(WORK / "home")}
+        r = subprocess.run([sys.executable, str(RUN), "--score", str(root / "original.mp4"), str(root / "rebuilt.mp4"), "-o", str(WORK / "kept")], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        said = json.loads(r.stdout)
+        self.assertGreaterEqual(said["score"], checks.score.PASS_MARK)
+        self.assertTrue(Path(said["picture"]).is_file())
+        self.assertEqual(checks.check_project(WORK / "kept"), [])
+
+    def test_pass_mark_only_goes_up(self):
+        self.assertGreaterEqual(checks.score.PASS_MARK, 94)
 
     def test_moved_project_still_passes(self):
         """A clone on another machine has different absolute paths."""
@@ -192,7 +247,7 @@ class Strict(unittest.TestCase):
                 async with ClientSession(i, o) as s:
                     await s.initialize()
                     names = {t.name for t in (await s.list_tools()).tools}
-                    self.assertEqual(names, {"list_skills", "get_skill", "reverse_video", "check_project", "run_check", "run_evals", "explain_errors"})
+                    self.assertEqual(names, {"list_skills", "get_skill", "reverse_video", "check_project", "run_check", "run_evals", "explain_errors", "score_video"})
 
                     async def call(tool, **args):
                         r = await s.call_tool(tool, args)
