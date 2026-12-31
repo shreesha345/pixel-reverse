@@ -17,7 +17,7 @@ It builds a private Python environment, fetches ffmpeg if it is missing, and ins
 
 ## 2. Reverse
 `python <SKILL>/scripts/run.py "<link or file>"`
-Allow about 10 seconds of work per second of 1080p video, more with a lot of text. For a video over 2 minutes, say how long it may take first. The result goes to a new folder, `reversed/<name>`, and the last thing printed is a JSON report.
+A video full of text takes about 45 seconds of work per second of video, checks included. Simple videos are faster. Say how long it may take before you start, and run it in the background if you can. The result goes to a new folder, `reversed/<name>`, and the last thing printed is a JSON report.
 
 ## 3. Get to zero errors
 The work is done only when the report says `"passed": true`. The checks are strict: there are no warnings, and a check that could not run is a failure. Each error has a code, a file and a `help` line.
@@ -59,8 +59,9 @@ Tools: `list_skills`, `get_skill`, `reverse_video`, `check_project`, `run_check`
 Chainguard Checks runs the same checks on pull requests. To read those results, add Chainguard's own server: `claude mcp add checks -- chainctl checks mcp`
 
 ## Limits
-- Only text is lifted out. Logos, people and shapes stay in the footage, and so does very short text the reader is unsure about.
-- The area behind text is a guess, because the video never showed it. It is softer on detailed backdrops.
+- Only text is lifted out. Logos, people and shapes stay in the footage, and so does very short or heavily blurred text the reader is unsure about.
+- The area behind text is a guess, because the video never showed it. It is softer on detailed backdrops, and large text over a face or an object can leave marks. Look at `hyperframes/assets/clean.mp4` and tell the person where.
 - HyperFrames text uses the Inter font, so its letter shapes differ from the original.
 - Dissolves and text fades are not rebuilt as effects. HDR is refused.
+- A big shape that looks like a letter, such as a standing person read as "1" or a button read as "D", is lifted as text too. Tell the person, so they keep that `TEXT` layer switched on.
 - Links that need a login do not work. Ask for the file instead.

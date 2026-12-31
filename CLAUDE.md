@@ -40,7 +40,13 @@ Finalists' Checks are copied into a repo they have never run in. The Check must 
 Everything a user installs is in `skills/pixel-reverse/`:
 - `SKILL.md`: instructions for the agent
 - `scripts/run.py`: the one command (setup, download, convert, reverse, check, `--mcp`, `--check`, `--evals`). Plain Python until its private environment exists
-- `scripts/reverse.py`: cuts, text, segmentation, layers. `segment()` finds the letters, `fill()` guesses the backdrop, `split()` solves alpha
+- `scripts/reverse.py`, in the order it runs:
+  - `find_cuts()`: a cut is a change that following the motion cannot explain
+  - `track_text()`: joins readings of one phrase into one item. `complete()` widens half-read boxes, `steady()` drops wild ones
+  - `rehearse()`: lifts the text off in memory, reads what is left, and lifts that harder. Levels 0 to 4 (`HARDEST`) per item and frame
+  - `split_frame()`: shares out the letters where lines touch, then `split()` solves alpha. `find_strokes()` finds the letters, `fill()` guesses the backdrop
+  - `media.LAYER_FILES`: at most 3 layer files open at once. Each takes up to 300 MB, so never open one per layer
+  - `motion()`: `path` keys are `[frame, x, y]`, or `[frame, x, y, size]` for text that zooms
 - `scripts/verify.py`: rebuilds the video from `timeline.xml` and compares every pixel
 - `scripts/hyperframes.py`: writes the HyperFrames project
 - `scripts/checks.py`: the strict checks and their error codes
@@ -56,9 +62,10 @@ A new error code needs an eval that triggers it. `QUALITY` limits in `test_rever
 GrabCut was measured and rejected: it loses the outlines of outlined text.
 
 ### Not done
+- Lone big shapes are read as letters (a person as "1", a button as "D") and lifted. Ignoring them would loosen the clean-edit check, so that is the user's decision
+- Speed: about 45 seconds of work per second of text-heavy video. Reading text is the slow part
 - Import test in real Premiere Pro and Resolve (only checked with OpenTimelineIO)
 - The "best save" pull request. The repo was connected to Chainguard Checks on 2026-12-31; see why a run failed with `chainctl checks failures`
-- Real videos with text; the only real footage tried had none
 - Layers for logos, people and shapes; dissolves; HDR
 
 ## Chainguard Checks: what matters here

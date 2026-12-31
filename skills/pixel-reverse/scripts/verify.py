@@ -7,6 +7,7 @@ Exit 0 only if every frame is identical. Needs numpy and ffmpeg, nothing else.
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -15,18 +16,28 @@ import media
 import timeline
 
 
-class Clip:
-    """Plays one timeline clip forward."""
+ALPHA = ("argb", "rgba", "bgra")
+AHEAD = 30  # frames before a layer is needed that loading it starts
 
-    def __init__(self, c):
-        self.c, self.gen, self.pos = c, None, 0
+
+class Clip:
+    """Plays one timeline clip forward. A layer with alpha comes from `loaded`, packed."""
+
+    def __init__(self, c, loaded):
+        self.c, self.gen, self.pos, self.packed = c, None, 0, None
         self.info = media.probe(c["file"])
-        self.alpha = self.info["pix_fmt"] in ("argb", "rgba", "bgra")
+        if self.info["pix_fmt"] in ALPHA:
+            self.packed = loaded(c["file"], self.info)
 
     def frame(self, t):
         want = self.c["in"] + t - self.c["start"]
+        if self.packed is not None:
+            self.pos = want + 1
+            if want >= len(self.packed):
+                raise ValueError(f"{self.c['name']}: media ends before frame {want}")
+            return media.unpack(self.packed[want], self.info["width"], self.info["height"])
         if self.gen is None:
-            self.gen = media.read_frames(self.c["file"], self.info, self.alpha)
+            self.gen = media.read_frames(self.c["file"], self.info)
         while True:
             f = next(self.gen, None)
             if f is None:
@@ -39,7 +50,8 @@ class Clip:
 class Track:
     """One track. Neighbouring clips that continue the same file share a decoder."""
 
-    def __init__(self, clips):
+    def __init__(self, clips, loaded):
+        self.loaded = loaded
         self.clips = sorted((c for c in clips if c["enabled"]), key=lambda c: c["start"])
         for a, b in zip(self.clips, self.clips[1:]):
             if b["start"] < a["end"]:
@@ -55,13 +67,33 @@ class Track:
             if old and old.c["file"] == c["file"] and old.pos == c["in"] + t - c["start"]:
                 old.c = c
             else:
-                self.cur = Clip(c)
+                self.cur = Clip(c, self.loaded)
         return self.cur.frame(t)
 
 
 def composite(tl, skip=()):
-    tracks = [Track([c for c in tr if not c["name"].startswith(tuple(skip))] if skip else tr) for tr in tl["video"]]
+    chosen = [[c for c in tr if not c["name"].startswith(tuple(skip))] if skip else tr for tr in tl["video"]]
+    pool, jobs = ThreadPoolExecutor(3), {}
+
+    def load(path):
+        info = media.probe(path)
+        return media.load_layer(path, info) if info["pix_fmt"] in ALPHA else None
+
+    def loaded(path, info):
+        job = jobs.pop(path, None)
+        return job.result() if job else media.load_layer(path, info)
+    tracks = [Track(tr, loaded) for tr in chosen]
+    waiting = sorted((c for tr in chosen for c in tr if c["enabled"]), key=lambda c: -c["start"])
+    try:
+        yield from _frames(tl, tracks, waiting, lambda path: jobs.setdefault(path, pool.submit(load, path)))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _frames(tl, tracks, waiting, prepare):
     for t in range(tl["frames"]):
+        while waiting and waiting[-1]["start"] <= t + AHEAD:
+            prepare(waiting.pop()["file"])
         img = np.zeros((tl["height"], tl["width"], 3), np.uint8)
         for tr in tracks:
             f = tr.frame(t)

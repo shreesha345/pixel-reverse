@@ -27,12 +27,12 @@ RUN = made.ROOT / "scripts" / "run.py"
 
 
 def setUpModule():
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+    made.fresh(WORK)
     made.WORK = WORK
-    made.make("flat")
     import hyperframes
-    hyperframes.export(WORK / "flat")
+    for name in ("flat", "fast"):
+        made.make(name)
+        hyperframes.export(WORK / name)
 
 
 def edit(path, change):
@@ -93,6 +93,7 @@ BROKEN = [
     ("manifest has an unknown field", "safe", lambda r: edit_json(r, lambda d: d.update(note="hi")), {"E0001"}),
     ("manifest field has the wrong type", "safe", lambda r: edit_json(r, lambda d: d.update(frames="60")), {"E0001"}),
     ("true is not a number", "safe", lambda r: edit_json(r, lambda d: d.update(frames=True)), {"E0001"}),
+    ("text claims an impossible size", "safe", lambda r: edit_json(r, lambda d: d["text"][0].update(path=[[0, 0, 0, 900]])), {"E0001"}),
     ("cuts out of order", "safe", lambda r: edit_json(r, lambda d: d.update(cuts=[0, 40, 20])), {"E0001"}),
     ("layer file missing", "safe", lambda r: (r / "media/text001.mov").unlink(), {"E0002"}),
     ("path climbs out of the project", "safe", lambda r: edit_json(r, lambda d: d.update(source="../../secret.mp4")), {"E0003"}),
@@ -130,6 +131,13 @@ class Strict(unittest.TestCase):
 
     def test_good_project_has_no_errors(self):
         self.assertEqual(checks.check_project(WORK / "flat"), [])
+
+    def test_fast_video_is_reversed_whole(self):
+        """Cuts hidden in motion, words fading in, touching lines and two colours: right, and with no errors."""
+        p = json.loads((WORK / "fast/project.json").read_text(encoding="utf-8"))
+        self.assertEqual(p["cuts"], [0, 24, 48])
+        self.assertEqual([t["text"] for t in p["text"]], ["it is about speed", "explain", "HALF RED", "the last", "words"])
+        self.assertEqual(checks.check_project(WORK / "fast"), [])
 
     def test_moved_project_still_passes(self):
         """A clone on another machine has different absolute paths."""
