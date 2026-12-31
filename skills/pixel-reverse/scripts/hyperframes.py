@@ -67,10 +67,12 @@ def export(out):
             f'<span id="text-{n}-copy" data-var-text="text{n}" data-fit="{words}" style="margin-top:{2 * nudge * size:.1f}px">{words}</span></div>')
         keys = t["path"]
         if len(keys) > 1:
-            tweens.append(f'tl.set("#text-{n}-copy", {{ x: {keys[0][1]}, y: {keys[0][2]} }}, {seconds(t["start"], fps)});')
-            for (fa, _, _), (fb, x, y) in zip(keys, keys[1:]):
-                tweens.append(f'tl.to("#text-{n}-copy", {{ x: {x}, y: {y}, duration: {seconds(fb - fa, fps)}, ease: "none" }}, '
-                              f'{seconds(fa, fps)});')
+            def place(k):
+                return f"x: {k[1]}, y: {k[2]}" + (f", scale: {k[3]}" if len(k) > 3 else "")
+            tweens.append(f'tl.set("#text-{n}-copy", {{ {place(keys[0])} }}, {seconds(t["start"], fps)});')
+            for a, b in zip(keys, keys[1:]):
+                tweens.append(f'tl.to("#text-{n}-copy", {{ {place(b)}, duration: {seconds(b[0] - a[0], fps)}, ease: "none" }}, '
+                              f'{seconds(a[0], fps)});')
     if media.probe(source)["audio"]:
         body.append(f'<audio id="sound" src="assets/clean.mp4" data-start="0" data-duration="{length}" '
                     f'data-track-index="90"></audio>')

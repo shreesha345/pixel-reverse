@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
+import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -115,12 +117,53 @@ def to_rgb(y, u, v, layout, bits, matrix, full_range):
     return out
 
 
+def pick_frames(path, info, wanted, grey=False):
+    """Yield (number, frame) for the wanted frames only, in order. Much faster than converting them all.
+
+    grey gives just the brightness, which is all it takes to see whether something changed."""
+    wanted = set(wanted)
+    if not wanted:
+        return
+    yuv, last = planar(info), max(wanted)
+    if yuv is None:
+        for t, frame in enumerate(_read(path, info, False)):
+            if t in wanted:
+                yield t, frame.mean(2).astype(np.uint8) if grey else frame
+            if t == last:
+                return
+        return
+    fmt, size, convert = _planes(info, yuv)
+    h, w, bits = info["height"], info["width"], yuv[2]
+
+    def luma(buf):
+        y = np.frombuffer(buf, np.uint8 if bits == 8 else "<u2", h * w).reshape(h, w)
+        return y if bits == 8 else (y >> (bits - 8)).astype(np.uint8)
+    for t, buf in enumerate(_raw(path, ["-pix_fmt", fmt], size)):
+        if t in wanted:
+            yield t, (luma if grey else convert)(buf)
+        if t == last:
+            return
+
+
 def read_frames(path, info, alpha=False):
     """Yield frames in order. No frame is dropped or duplicated."""
     yuv = None if alpha else planar(info)
     if yuv is None:
         yield from _read(path, info, alpha)
         return
+    fmt, size, convert = _planes(info, yuv)
+    waiting = deque()
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for buf in _raw(path, ["-pix_fmt", fmt], size):
+            waiting.append(pool.submit(convert, buf))
+            if len(waiting) > WORKERS:
+                yield waiting.popleft().result()
+        while waiting:
+            yield waiting.popleft().result()
+
+
+def _planes(info, yuv):
+    """(pixel format, bytes per frame, function that turns those bytes into RGB)"""
     fmt, layout, bits = yuv
     h, w = info["height"], info["width"]
     ch, cw = (h + 1) // 2 if layout == "420" else h, w if layout == "444" else (w + 1) // 2
@@ -129,14 +172,7 @@ def read_frames(path, info, alpha=False):
         a = np.frombuffer(buf, np.uint8 if bits == 8 else "<u2")
         y, u, v = np.split(a, [h * w, h * w + ch * cw])
         return to_rgb(y.reshape(h, w), u.reshape(ch, cw), v.reshape(ch, cw), layout, bits, info["matrix"], info["full_range"])
-    waiting = deque()
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for buf in _raw(path, ["-pix_fmt", fmt], (h * w + 2 * ch * cw) * (1 if bits == 8 else 2)):
-            waiting.append(pool.submit(convert, buf))
-            if len(waiting) > WORKERS:
-                yield waiting.popleft().result()
-        while waiting:
-            yield waiting.popleft().result()
+    return fmt, (h * w + 2 * ch * cw) * (1 if bits == 8 else 2), convert
 
 
 def _read(path, info, alpha):
@@ -173,23 +209,56 @@ def _raw(path, args, size):
         raise RuntimeError(f"{path}: decoding stopped early (ffmpeg exit {code}): {why}")
 
 
+# A layer needs up to 300 MB of memory while ffmpeg has it open, and dozens can be on screen at once. So only a
+# few files are open at any time, and what they hold is kept packed: the area that is not empty, compressed.
+LAYER_FILES = threading.BoundedSemaphore(3)
+
+
+def pack(rgba):
+    dots = np.ascontiguousarray(rgba).view(np.uint32)[..., 0]
+    rows = np.flatnonzero(dots.any(1))
+    if not len(rows):
+        return None
+    cols = np.flatnonzero(dots[rows[0]:rows[-1] + 1].any(0))
+    part = rgba[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    return rows[0], cols[0], part.shape, zlib.compress(part.tobytes(), 1)
+
+
+def unpack(packed, w, h):
+    out = np.zeros((h, w, 4), np.uint8)
+    if packed:
+        y, x, shape, data = packed
+        out[y:y + shape[0], x:x + shape[1]] = np.frombuffer(zlib.decompress(data), np.uint8).reshape(shape)
+    return out
+
+
+def load_layer(path, info):
+    """Every frame of a layer, packed."""
+    with LAYER_FILES:
+        return [pack(f) for f in read_frames(path, info, True)]
+
+
 class LayerWriter:
-    """Lossless QuickTime Animation movie with straight alpha."""
+    """Lossless QuickTime Animation movie with straight alpha. The file is written on close()."""
 
     def __init__(self, path, w, h, fps):
-        self.path = path
-        self.p = subprocess.Popen(
-            ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}",
-             "-r", str(fps), "-i", "-", "-c:v", "qtrle", "-pix_fmt", "argb", "-g", "15", str(path)],
-            stdin=subprocess.PIPE)
+        self.path, self.w, self.h, self.fps, self.frames = path, w, h, fps, []
 
     def write(self, rgba):
-        self.p.stdin.write(memoryview(rgba).cast("B"))
+        self.frames.append(pack(rgba))
 
     def close(self):
-        self.p.stdin.close()
-        if self.p.wait():
-            raise RuntimeError(f"could not write {self.path}")
+        with LAYER_FILES:
+            p = subprocess.Popen(
+                ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{self.w}x{self.h}",
+                 "-r", str(self.fps), "-i", "-", "-c:v", "qtrle", "-pix_fmt", "argb", "-g", "15", str(self.path)],
+                stdin=subprocess.PIPE)
+            for f in self.frames:
+                p.stdin.write(memoryview(unpack(f, self.w, self.h)).cast("B"))
+            self.frames = []
+            p.stdin.close()
+            if p.wait():
+                raise RuntimeError(f"could not write {self.path}")
 
 
 def over(base, layer):

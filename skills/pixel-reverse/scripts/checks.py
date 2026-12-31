@@ -82,6 +82,13 @@ def _shape(data, fields, where):
             raise Bad("E0001", f"{where}.{k} must be {kind.__name__}, got {type(data[k]).__name__}")
 
 
+def _path_ok(path):
+    """Keyframes [frame, x, y] or [frame, x, y, size], in order, all of one kind, with a believable size."""
+    if not all(isinstance(k, list) and len(k) == len(path[0]) in (3, 4) and all(type(v) in (int, float) for v in k) for k in path):
+        return False
+    return all(a[0] < b[0] for a, b in zip(path, path[1:])) and all(0 < k[3] < 20 for k in path if len(k) == 4)
+
+
 def load(root):
     """Read project.json and trust nothing in it."""
     try:
@@ -100,7 +107,7 @@ def load(root):
     for n, t in enumerate(p["text"]):
         _shape(t, TEXT_FIELDS, f"text[{n}]")
         if not (t["text"].strip() and 0 <= t["start"] < t["end"] <= p["frames"] and t["lane"] >= 0
-                and len(t["ink"]) == 4 and len(t["rgb"]) == 3 and t["path"]):
+                and len(t["ink"]) == 4 and len(t["rgb"]) == 3 and t["path"] and _path_ok(t["path"])):
             raise Bad("E0001", f"text[{n}] has impossible values")
         inside(root, t["layer"])
         inside(root, t["clean"])
@@ -151,21 +158,29 @@ def pixel_match(root):
 def clean_edit(root):
     """Hiding the text really removes it, and the text layers really hold text."""
     p = load(root)
-    for t in p["text"]:
-        info, solid, n = media.probe(root / t["layer"]), 0, 0
+
+    def layer(t):
+        info, most = media.probe(root / t["layer"]), 0
         if info["pix_fmt"] not in ("argb", "rgba", "bgra"):
-            yield Bad("E0202", f"{t['text']!r} has no transparency", t["layer"])
-            continue
-        for n, f in enumerate(media.read_frames(root / t["layer"], info, True), 1):
-            solid = max(solid, int((f[..., 3] > 200).sum()))
+            return Bad("E0202", f"{t['text']!r} has no transparency", t["layer"])
         x0, y0, x1, y1 = t["ink"]
-        area = max(1, (x1 - x0) * (y1 - y0))
-        if solid < 8 or solid > 1.1 * area:
-            yield Bad("E0202", f"{t['text']!r} covers {solid} pixels of a {area} pixel text area", t["layer"])
+        keys = [k if len(k) == 4 else [*k, 1] for k in t["path"]]
+        for n, f in enumerate(media.load_layer(root / t["layer"], info)):
+            solid = int(np.count_nonzero(media.unpack(f, info["width"], info["height"])[..., 3] > 200))
+            most = max(most, solid)
+            # Text that zooms covers more, but only as much as its size at this frame says.
+            size = np.interp(t["start"] + n, [k[0] for k in keys], [k[3] for k in keys])
+            area = max(1, (x1 - x0) * (y1 - y0) * size ** 2)
+            if solid > 1.1 * area:
+                return Bad("E0202", f"{t['text']!r} covers {solid} pixels of a {area:.0f} pixel text area at frame {t['start'] + n}", t["layer"])
+        return Bad("E0202", f"{t['text']!r} covers {most} pixels", t["layer"]) if most < 8 else None
+    with ThreadPoolExecutor(4) as pool:
+        yield from filter(None, pool.map(layer, p["text"]))
     from reverse import Readers
     readers, reads = Readers(), {}
     look = {f for s, e in zip(p["cuts"], p["cuts"][1:] + [p["frames"]]) for f in (s, (s + e) // 2, e - 1)}
     look |= {f for t in p["text"] for f in (t["start"], (t["start"] + t["end"]) // 2, t["end"] - 1)}
+    look |= set(range(0, p["frames"], max(1, round(float(Fraction(p["fps"])) / 4))))
     clean = root / "hyperframes/assets/clean.mp4"
     info = media.probe(clean)
     if (info["width"], info["height"], info["fps"]) != (p["width"], p["height"], Fraction(p["fps"])):
