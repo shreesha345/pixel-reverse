@@ -260,6 +260,13 @@ class MustPass(unittest.TestCase):
                  for t, (text, y) in enumerate([("the skills", 100), ("the skil", 840), ("the skills", 110)])}
         self.assertEqual(reverse.track_text(reads, [0], 3)[0]["path"][1][1], [100, 200, 500, 305])
 
+    def test_spaces_need_support(self):
+        """Seen on Chainguard's machine only: one reading of "ex plai n" won over all the right ones."""
+        def best(*texts):
+            return reverse.best_reading([{"text": t, "score": .9, "box": [0, 0, 9, 9]} for t in texts])["text"]
+        self.assertEqual(best("explain", "ex plai n", "explain", "explain"), "explain")
+        self.assertEqual(best("gettinggood", "getting good", "gettinggood", "getting good"), "getting good")
+
     def test_different_captions_stay_apart(self):
         def read(text):
             return [{"text": text, "score": .95, "box": [100, 200, 400, 260]}]

@@ -237,8 +237,13 @@ def best_reading(reads):
     for d in reads:
         votes.setdefault(letters(d["text"]), []).append(d)
     most = max(votes.values(), key=lambda v: sum(d["score"] for d in v) * len(letters(v[0]["text"])))
-    # The reader often drops spaces, so prefer the spaced form of the same letters.
-    return max(most, key=lambda d: (d["text"].count(" "), d["score"]))
+    # The reader often drops spaces and now and then invents one, so a space needs more than a third of the readings.
+    def spaces(d):
+        words = d["text"].split()
+        return {len(letters("".join(words[:n]))) for n in range(1, len(words))}
+    split = [spaces(d) for d in most]
+    real = {at for at in set().union(*split) if sum(at in s for s in split) > len(most) / 3}
+    return max(zip(most, split), key=lambda m: (-len(m[1] ^ real), m[0]["score"]))[0]
 
 
 def steady(path):
