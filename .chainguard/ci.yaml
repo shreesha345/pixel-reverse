@@ -13,7 +13,7 @@ checks:
     network: &pypi
       egress: ["pypi.org:443", "files.pythonhosted.org:443"]
   reversed-videos:
-    description: Runs the strict checks on every reversed video in this repository.
+    description: Compares every frame of every video here with its original, and shows the scores.
     cmd: python3.12 skills/pixel-reverse/scripts/run.py --check .
     timeout: 20m
     resources: medium

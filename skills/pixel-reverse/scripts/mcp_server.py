@@ -13,6 +13,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 import checks
+import score
 
 server = FastMCP("pixel-reverse", instructions=(
     "Read get_skill('pixel-reverse') first. Reverse a video with reverse_video, then call check_project on the folder it returns. The checks are strict: "
@@ -26,9 +27,10 @@ def report(folder, only):
         raise ValueError(f"not a folder: {folder}")
     with contextlib.redirect_stdout(sys.stderr):  # stdout belongs to the protocol
         projects = checks.find_projects(root)
-        found = {str(p): checks.check_project(p, only) for p in projects}
+        scores = {str(p): {} for p in projects}
+        found = {p: checks.check_project(p, only, s) for p, s in scores.items()}
     # Asked to check something, found nothing: that is not a pass.
-    return {"passed": bool(found) and not any(found.values()), "projects_checked": len(found),
+    return {"passed": bool(found) and not any(found.values()), "projects_checked": len(found), "scores": {p: s for p, s in scores.items() if s},
             "checks_run": only or list(checks.CHECKS), "errors": [{"project": p, **e} for p, es in found.items() for e in es],
             **({} if found else {"note": "No reversed video found in that folder."})}
 
@@ -106,10 +108,23 @@ async def check_project(folder: str) -> dict:
 
 @server.tool()
 async def run_check(folder: str, check: str) -> dict:
-    """Run one check: original, pixel-match, clean-edit, hyperframes or safe. Finish with check_project."""
+    """Run one check: original, pixel-match, clean-edit, hyperframes, safe or score. Finish with check_project."""
     if check not in checks.CHECKS:
         raise ValueError(f"unknown check {check!r}. Known checks: {', '.join(checks.CHECKS)}")
     return await anyio.to_thread.run_sync(report, folder, [check])
+
+
+@server.tool()
+async def score_video(original: str, rebuilt: str, out: str = "") -> dict:
+    """Score a video you rebuilt with any tool against the original, 0 to 100 for every frame. Done only when passed is true.
+
+    Every single frame must reach the pass mark. `out` is an optional new folder that Chainguard Checks can score again on the pull request."""
+    if original.startswith("-") or rebuilt.startswith("-") or out.startswith("-"):
+        raise ValueError("paths must not start with '-'")
+    p = await anyio.to_thread.run_sync(lambda: run_py("--score", original, rebuilt, *(["-o", out] if out else [])))
+    if not p.stdout.startswith("{"):
+        raise RuntimeError((p.stderr or p.stdout)[-1500:])
+    return json.loads(p.stdout)
 
 
 @server.tool()
@@ -124,7 +139,7 @@ async def run_evals() -> dict:
 def explain_errors() -> dict:
     """List the checks and what every error code means and how to fix it."""
     return {"checks": {n: f.__doc__ for n, f in checks.CHECKS.items()},
-            "errors": {c: {"problem": p, "help": h} for c, (p, h) in checks.CODES.items()}}
+            "errors": {c: {"problem": p, "help": h} for c, (p, h) in checks.CODES.items()}, "pass_mark": score.PASS_MARK}
 
 
 def main():

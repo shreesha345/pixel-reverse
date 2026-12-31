@@ -8,7 +8,7 @@ environment:
     PIXEL_REVERSE_HOME: /var/tmp/pixel-reverse
 checks:
   reversed-videos:
-    description: Fails if any reversed video no longer matches its original, still has readable text under its layers, or contains secrets or remote scripts.
+    description: Fails if any reversed video no longer matches its original, any rebuilt video has a frame that scores below the pass mark, still has readable text under its layers, or contains secrets or remote scripts.
     cmd: python3.12 .pixel-reverse/skills/pixel-reverse/scripts/run.py --check .
     timeout: 20m
     resources: medium

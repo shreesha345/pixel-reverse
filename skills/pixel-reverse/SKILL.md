@@ -50,11 +50,16 @@ Compare the words in the report with a few frames. The reader can miss text or m
 
 Stay free: do not use HyperFrames `reverse`, cloud rendering or anything that needs a paid plan unless the person asks.
 
+## 6. Score a video you rebuilt yourself
+If you redraw a video in HyperFrames or any other tool, it cannot match to the last pixel, so it is scored instead:
+`python <SKILL>/scripts/run.py --score original.mp4 rebuilt.mp4 -o rebuilds/<name>`
+Every frame gets 0 to 100, and **every single frame must reach the pass mark, 94**. Work through `frames_below`, look at `picture` (original, rebuilt, difference at the worst frame), fix, render again, and repeat until `"passed": true`. Never score a copy or a compressed version of the original: that proves nothing. Commit the `-o` folder, and Chainguard Checks scores it again on the pull request.
+
 ## MCP server
 `python <SKILL>/scripts/run.py --mcp` serves this skill, the installed HyperFrames skills, the checks and the evals to any agent. Run `--setup` once before adding it:
 `claude mcp add pixel-reverse -- python <SKILL>/scripts/run.py --mcp`
 
-Tools: `list_skills`, `get_skill`, `reverse_video`, `check_project`, `run_check`, `run_evals`, `explain_errors`.
+Tools: `list_skills`, `get_skill`, `reverse_video`, `check_project`, `run_check`, `score_video`, `run_evals`, `explain_errors`.
 
 Chainguard Checks runs the same checks on pull requests. To read those results, add Chainguard's own server: `claude mcp add checks -- chainctl checks mcp`
 
