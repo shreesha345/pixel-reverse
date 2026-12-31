@@ -4,9 +4,11 @@
 
 <p align="center">
   <a href="https://shreesha345.github.io/pixel-reverse/">Website</a> ·
+  <a href="#the-problem">Problem</a> ·
+  <a href="#the-solution">Solution</a> ·
+  <a href="#why-chainguard">Why Chainguard</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="#how-we-use-chainguard-checks">Chainguard Checks</a> ·
   <a href="#add-the-check-to-your-own-repo">Add it to your repo</a>
 </p>
 
@@ -14,22 +16,63 @@
 
 **Copy the style of any video and customize it to your needs.**
 
-You like how a video looks, but you do not have its project file. Give your AI agent the **link or file**, and it hands back an **editable project**: every shot cut, every piece of text on its own layer, and a clean picture behind it. Then change the words, colours and shots to make it yours.
+An MCP server for AI agents. Give it a video link or file, and it hands back an **editable project**: every shot cut, every text on its own layer, a clean picture behind it. **Chainguard Checks** then compares every frame with the original, on machines the agent cannot touch.
 
-AI agents are quick to say "done, it matches". So nothing here is trusted until it is proven. Strict checks rebuild the video from the project and compare **every pixel, frame and sound sample** with the original. **Chainguard Checks** runs them again on every pull request, on a machine the agent cannot touch.
+Free, MIT licensed, and runs on your own computer.
 
-It is free, MIT licensed, and runs on your own computer.
+## The problem
+
+**You like a video, but you only have the finished file.** The cuts, the text and the layers are baked into one flat picture. To make your own version you start from nothing, or you ask an AI agent to rebuild it.
+
+**Then the agent says "done, it matches". Does it?** Nobody checks 450 frames by eye. A cut lands one frame late. A colour is slightly off. A word is misspelled, or half of it is still in the background. You find out after you have built on top of it.
+
+## The solution
+
+1. **Take the video apart.** pixel-reverse finds the shots, lifts every text onto its own layer and fills in the picture behind it. Now change the words, colours and shots to make it yours.
+2. **Compare every frame.** Each frame is put next to the same frame of the original and scored from 0 to 100. A reversed project must match every pixel. A video redrawn in another tool needs 94 on *every* frame, so one bad frame fails it.
+3. **Let Chainguard decide.** The agent calls `chainguard_check`. Chainguard repeats the comparison on its own machines and answers pass, or fail with the exact frame and how to fix it. The agent fixes it and asks again.
+
+```
+You:         Reverse this video and prove it: https://...
+Agent:       reverse_video     ->  project ready
+Agent:       chainguard_check  ->  failed. E0102: 180 frames differ, first at frame 0
+Agent:       fixes it, pushes
+Agent:       chainguard_check  ->  passed. 180 frames, lowest score 100
+```
+
+## Why it is needed
+
+- **Agents mark their own homework.** The one that did the work also says whether it is right, and it wants to be finished.
+- **Video mistakes are hard to see.** One wrong frame in a 15-second video is on screen for a thirtieth of a second.
+- **"It looks right to me" is not proof** for a client, a brand or a teammate who gets the project next.
+- **A test the agent can reach is a test the agent can change.** Lowering a limit is easier than fixing a video.
+
+## Why Chainguard
+
+We could run the same checks only on your computer. We do, first, because it is quick. It is not enough:
+
+| | Checks on your computer | Chainguard Checks |
+|---|---|---|
+| Can the agent change the checks or the result? | Yes, it has your files and your terminal | Not on their machine. A change to the checks shows up in the commit |
+| What is left over from earlier runs? | Anything | Nothing: a new, empty virtual machine every time |
+| Can the check reach the internet? | Yes | Only the two addresses we allow |
+| Does it work anywhere but here? | Unknown | Proven: another computer, another type of processor |
+| Can the original be swapped for an easier one? | Easily | No: it is compared with the base branch |
+| Who sees the result? | The agent | Everyone, on the pull request |
+
+It also **runs from inside the agent's work**, through our MCP server, and not only at the end. On the example in this repository a verdict took 34 seconds.
+
+**It has already caught what we missed, three times:**
+
+| | Passed on our computer | What Chainguard found |
+|---|---|---|
+| [Pull request #1](https://github.com/shreesha345/pixel-reverse/pull/1) | Yes | All 180 frames were different: ffmpeg converts colours slightly differently on another machine. We wrote our own whole-number conversion |
+| [Pull request #3](https://github.com/shreesha345/pixel-reverse/pull/3) | Yes | It read "explain" as "ex plai n". One bad reading can no longer add spaces |
+| [Pull request #6](https://github.com/shreesha345/pixel-reverse/pull/6) | Yes | The hosted server mixed up pull request settings with a visitor's video |
 
 ## The hackathon
 
-Built by [Youngs Agency](https://www.youngsagency.in) for **[Checkmate: The Chainguard Checks Hackathon](https://www.wemakedevs.org/hackathons/checkmate)** by WeMakeDevs and Chainguard, for the **Keep Your Agent in Check** track.
-
-| | |
-|---|---|
-| **The problem** | An agent that rebuilds or edits a video can be wrong in ways nobody sees: a frame late, a colour slightly off, a word left behind |
-| **Our Check** | Compares every frame with the original on Chainguard's machines, gives each a score, and fails the pull request if one falls short |
-| **Who it is for** | Anyone who lets an agent work on video projects kept in Git |
-| **A real save** | [Pull request #1](https://github.com/shreesha345/pixel-reverse/pull/1). Everything passed on our computer, then Chainguard failed it: all 180 frames were different. ffmpeg converts colours slightly differently on another machine. We wrote our own whole-number conversion, and it passed. [Pull request #3](https://github.com/shreesha345/pixel-reverse/pull/3) is a second one: Chainguard read "explain" as "ex plai n", which our computer never did |
+Built by [Youngs Agency](https://www.youngsagency.in) for **[Checkmate: The Chainguard Checks Hackathon](https://www.wemakedevs.org/hackathons/checkmate)** by WeMakeDevs and Chainguard, for the **Keep Your Agent in Check** track. Who it is for: anyone who lets an agent work on videos.
 
 ## Quick start
 
@@ -81,6 +124,7 @@ flowchart TD
         K -- "error code and fix" --> A
     end
     K -- pass --> PR["Pull request"]
+    K -- "pass: chainguard_check" --> F
     subgraph CG["On Chainguard's machines"]
         PR --> E["evals: does the checker<br/>still catch every mistake?"]
         PR --> F["reversed-videos: compare<br/>every frame with the original"]
@@ -189,9 +233,9 @@ sequenceDiagram
 | **The final decision** | **Chainguard Checks, on its own machines** |
 | The base image of the server you can host | [Chainguard's Wolfi](https://images.chainguard.dev/directory/image/wolfi-base/overview) |
 
-**It has already caught us out twice**, with bugs that passed on our own computer: see "A real save" at the top.
+**Two ways to ask it.** The agent asks while it works, with the MCP tool `chainguard_check`, and gets the scores and errors back. On a pull request it runs by itself, and that result decides what may be merged.
 
-**Whose account does it use?** Checks on this repository run in Youngs Agency's Chainguard organisation, through its connection to GitHub. There is no key in the repository, and none is needed. In your own repository they run in your organisation.
+**Whose account does it use?** Always the owner's. `chainguard_check` uses the Chainguard account you signed in to with `chainctl auth login`, or a token of your own in `CHAINCTL_AUTH_TOKEN`. Our server never asks for it or stores it. Pull requests on this repository run in Youngs Agency's Chainguard organisation, through its connection to GitHub. There is no key in the repository, and none is needed. In your own repository they run in your organisation.
 
 A local pass only proves it works on that computer, and an agent with access to a computer could change the checks there. Chainguard runs the same code in a fresh, empty virtual machine for every pull request.
 
@@ -228,9 +272,12 @@ One server gives your agent the skill, the tools, the checks and the evals. It r
 | `reverse_video` | Reverse a link or file |
 | `check_project`, `run_check` | Run all the strict checks, or one |
 | `score_video` | Score every frame of a video you rebuilt with any tool |
+| **`chainguard_check`** | **The final verdict: every frame compared on Chainguard's machines** |
 | `run_evals` | Test the tool itself |
 | `explain_errors` | What each error code means and how to fix it |
 | `list_skills`, `get_skill` | Read this skill and the HyperFrames skills |
+
+`chainguard_check` needs three things: [`chainctl`](https://edu.chainguard.dev/chainguard/chainctl-usage/how-to-install-chainctl/) signed in, the [`.chainguard` folder](#add-the-check-to-your-own-repo) in your repository, and your work pushed to GitHub. It refuses to run when something is not pushed, because Chainguard would not see it. Without an agent: `python skills/pixel-reverse/scripts/run.py --chainguard .`
 
 ## Host your own server
 
@@ -283,6 +330,7 @@ python skills/pixel-reverse/scripts/run.py --evals
 - **38 kinds of broken project must fail**, each with exactly the right error code. Every code needs an eval that triggers it.
 - **300 random pictures** must come apart and add back up exactly.
 - **Quality can only go up.** The error left behind the text has a limit for six kinds of backdrop. The limits may be lowered, never raised.
+- **Only a clear pass from Chainguard counts.** An error, an unfinished run or a commit without a video is never a pass.
 - **A real MCP client** talks to both servers. The hosted one must stay locked without a key, refuse 16 kinds of bad link and never mention how it works.
 
 ### Measured on real videos

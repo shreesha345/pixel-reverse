@@ -151,7 +151,7 @@ def evals():
     """Run the eval suites side by side in a temporary folder."""
     with tempfile.TemporaryDirectory(prefix="pixel-reverse-evals-", ignore_cleanup_errors=True) as tmp:
         env = {**os.environ, "PIXEL_REVERSE_EVALS": tmp}
-        tests = [HERE.parent / "evals/test_reverse.py", HERE.parent / "evals/test_checks.py"]
+        tests = [HERE.parent / "evals/test_reverse.py", HERE.parent / "evals/test_checks.py", HERE.parent / "evals/test_chainguard.py"]
         hosted = HERE.parents[2] / "hosting/test_app.py"  # only in the full repository
         tests += [hosted] if hosted.is_file() else []
         suites = [subprocess.Popen([sys.executable, str(f)], env=env, text=True, encoding="utf-8",
@@ -206,6 +206,14 @@ def work(a):
         return 0
     if a.evals:
         return evals()
+    if a.chainguard:
+        import chainguard
+        try:
+            verdict = chainguard.judge(a.chainguard)
+        except (ValueError, RuntimeError) as e:
+            sys.exit(f"Failed: {e}")
+        print(json.dumps(verdict, indent=2))
+        return 0 if verdict["passed"] else 1
     if a.check:
         import checks
         sys.argv = ["checks.py", a.check]
@@ -252,11 +260,12 @@ def main():
     ap.add_argument("--min-score", type=float, default=.6, help="ignore text read with less confidence")
     ap.add_argument("--setup", action="store_true", help="only set up, do not process a video")
     ap.add_argument("--check", metavar="FOLDER", help="run the strict checks on a project or repo")
+    ap.add_argument("--chainguard", metavar="REPO", help="have Chainguard Checks judge a pushed repo on its own machines")
     ap.add_argument("--score", nargs=2, metavar=("ORIGINAL", "REBUILT"), help="score every frame of a video you rebuilt")
     ap.add_argument("--evals", action="store_true", help="run the eval suites that test this tool itself")
     ap.add_argument("--mcp", action="store_true", help="start the MCP server")
     a = ap.parse_args()
-    if not (a.video or a.setup or a.check or a.mcp or a.evals or a.score):
+    if not (a.video or a.setup or a.check or a.mcp or a.evals or a.score or a.chainguard):
         ap.error("give me a video link or file")
     if os.environ.get("PIXEL_REVERSE_INSIDE") != "1":
         env = {**os.environ, "PIXEL_REVERSE_INSIDE": "1", "PYTHONUTF8": "1"}

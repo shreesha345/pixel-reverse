@@ -55,11 +55,18 @@ If you redraw a video in HyperFrames or any other tool, it cannot match to the l
 `python <SKILL>/scripts/run.py --score original.mp4 rebuilt.mp4 -o rebuilds/<name>`
 Every frame gets 0 to 100, and **every single frame must reach the pass mark, 94**. Work through `frames_below`, look at `picture` (original, rebuilt, difference at the worst frame), fix, render again, and repeat until `"passed": true`. Never score a copy or a compressed version of the original: that proves nothing. Commit the `-o` folder, and Chainguard Checks scores it again on the pull request.
 
+## 7. Let Chainguard decide
+Passing here only proves it on this computer. Chainguard Checks repeats the comparison on its own machines, frame by frame, where neither you nor the person can change the checks.
+1. The repository needs a `.chainguard` folder (copy `template/chainguard` from github.com/shreesha345/pixel-reverse) and a connection to Chainguard Checks. The person must be signed in to `chainctl`. Signing in is for them to do.
+2. Ask the person before you commit or push. Chainguard only sees what is on GitHub.
+3. Call the MCP tool `chainguard_check`, or run `python <SKILL>/scripts/run.py --chainguard <repo>`. It uses the person's own Chainguard account.
+4. If `passed` is false, fix what `errors` says, push again and ask again. Only then tell the person it is proven.
+
 ## MCP server
 `python <SKILL>/scripts/run.py --mcp` serves this skill, the installed HyperFrames skills, the checks and the evals to any agent. Run `--setup` once before adding it:
 `claude mcp add pixel-reverse -- python <SKILL>/scripts/run.py --mcp`
 
-Tools: `list_skills`, `get_skill`, `reverse_video`, `check_project`, `run_check`, `score_video`, `run_evals`, `explain_errors`.
+Tools: `list_skills`, `get_skill`, `reverse_video`, `check_project`, `run_check`, `score_video`, `chainguard_check`, `run_evals`, `explain_errors`.
 
 Chainguard Checks runs the same checks on pull requests. To read those results, add Chainguard's own server: `claude mcp add checks -- chainctl checks mcp`
 
