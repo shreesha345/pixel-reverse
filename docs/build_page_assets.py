@@ -27,3 +27,8 @@ for n, t in enumerate(p["text"], 1):
     texts.append({"text": t["text"], "start": t["start"], "end": t["end"], "lane": t["lane"], "rgb": t["rgb"], "src": f"demo/text-{n}.webp",
                   "box": [box[0] - (a[1] + f * (b[1] - a[1])), box[1] - (a[2] + f * (b[2] - a[2])), box[2] - box[0], box[3] - box[1]], "path": path})
 (dst / "demo.json").write_text(json.dumps({k: p[k] for k in ("width", "height", "frames", "cuts")} | {"fps": 30, "text": texts}), encoding="utf-8")
+# One frame from each shot for "How it works", and the first one again without its text
+for name, video, frames in (("shot", src / "media/late-noodles.mp4", (30, 90, 150)), ("clean", src / "hyperframes/assets/clean.mp4", (30,))):
+    for k, f in enumerate(media.read_frames(video, media.probe(video), False)):
+        if k in frames:
+            Image.fromarray(f[..., :3].copy()).resize((480, 270), Image.LANCZOS).save(dst / f"{name}-{frames.index(k) + 1}.webp", quality=88)

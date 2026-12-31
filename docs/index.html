@@ -76,6 +76,31 @@ video { display: block; width: 100%; aspect-ratio: 9/16; border-radius: 5px; bac
   .plate:not(.plate-top) .plate-face { animation: lit linear both; animation-timeline: view(); animation-range: cover 30% cover 46%; }
   @keyframes lit { to { border-color: var(--hot); background: #1f0d07; box-shadow: 7px 7px 0 -1px #150d0a, 7px 7px 0 .5px #a63b0e, 14px 14px 0 -1px #0c0908, 14px 14px 0 .5px #5a2410; } }
 }
+/* How it works: the frames, shots and layers are real ones from examples/late-noodles */
+.how { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 44px 0 150px; }
+.how .text { position: relative; border-top: 1px solid var(--line); padding: 20px 20px 0 0; }
+.how .text::before { content: ""; position: absolute; top: -4px; left: 0; width: 7px; height: 7px; border-radius: 9px; background: var(--hot); }
+.how h3 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+.how p { color: var(--soft); font-size: 16px; margin-top: 6px; }
+.iso { position: relative; height: 290px; width: 200px; }
+.iso > div { position: absolute; left: 50%; top: 50%; width: var(--w, 160px); aspect-ratio: 16/9; translate: calc(-50% + var(--x, 0px)) calc(-50% + var(--y, 0px)); transform: rotateX(58deg) rotateZ(45deg); border-radius: 3px; background: #0c0908 center/100% 100%; box-shadow: 0 0 0 1px #8b8580, 5px 5px 0 0 #0c0908, 5px 5px 0 1px #5c5652; }
+.iso > .lift { background: #ff5a120f; box-shadow: 0 0 0 1px #ff5a1299; }
+.lift img { position: absolute; }
+.iso > .pixels { background: repeating-linear-gradient(#ff5a1266 0 1px, #0000 1px 10px), repeating-linear-gradient(90deg, #ff5a1266 0 1px, #0000 1px 10px), #1f0d07e6; box-shadow: 0 0 0 1px var(--hot), 0 0 34px #ff4d0d66; display: grid; place-items: center; }
+.pixels svg { width: 58px; rotate: -45deg; fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.iso > .posts { transform: none; aspect-ratio: auto; width: 176px; height: 140px; translate: -50% -50%; background: none; box-shadow: none; }
+.posts::before, .posts::after { content: ""; position: absolute; top: -13px; height: 100%; border-left: 1px dashed #6a625d; }
+.posts::after { top: 13px; right: 0; }
+.iso > .tracks { --w: 176px; display: grid; grid-template: 1fr 1fr 1.7fr / repeat(3, 1fr); gap: 5px 3px; padding: 9px; border-radius: 5px; }
+.tracks i { border-radius: 2px; background: center/cover; }
+.tracks .t { background: #f3eee9; margin-right: 22%; } .tracks .u { background: #a8a09a; margin-right: 42%; }
+.tracks b { position: absolute; top: 0; bottom: 0; left: 62%; width: 2px; background: var(--hot); box-shadow: 0 0 8px var(--hot); }
+/* Shots part and text lifts with the scroll */
+@supports (animation-timeline: view()) {
+  .moves { view-timeline: --step; }
+  .moves > div:not(.posts) { animation: part linear both; animation-timeline: --step; animation-range: cover 18% cover 42%; }
+  @keyframes part { from { translate: calc(-50% + var(--x0, 0px)) calc(-50% + var(--y0, 0px)); } }
+}
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 28px; margin-top: 40px; padding: 30px 0 40px; border-top: 1px solid var(--line); font-size: 15px; color: var(--dim); }
 footer a { color: #fff; } footer a:hover { color: var(--hot); }
 
@@ -87,6 +112,12 @@ footer a { color: #fff; } footer a:hover { color: var(--hot); }
   .plate svg { width: 34px; height: 34px; } .plate-top .mark { width: 88px; }
   .stack li { height: auto; padding-bottom: 20px; } .stack li::before { right: 0; } .stack li::after { display: none; }
 }
+@media (max-width: 1100px) {
+  .how { grid-template-columns: minmax(0, 480px); justify-content: center; padding-bottom: 60px; }
+  .how li { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: center; }
+  .how .iso { height: 170px; } .how .iso:has(.posts) { height: 270px; } .how .text { border: 0; padding: 0; } .how .text::before { display: none; }
+}
+@media (max-width: 480px) { .how li { grid-template-columns: 160px minmax(0, 1fr); gap: 14px; } .how .iso { zoom: .8; } }
 @media (max-width: 600px) { .add { padding: 20px; } .sub { font-size: 18px; } footer { justify-content: center; text-align: center; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -120,6 +151,16 @@ claude mcp add -s user pixel-reverse -- python "$HOME/.claude/skills/pixel-rever
       </div>
     </div>
     <figure><div class="film slab"><video controls playsinline preload="metadata" poster="video/poster.webp" src="video/getting-good-at-prompting.mp4" aria-label="Getting good at prompting, a 16 second video"></video></div><figcaption>Made with HyperFrames, inspired by Cypher Hacker</figcaption></figure>
+  </section>
+  <section>
+    <div class="head"><h2>How it works</h2></div>
+    <ol class="how">
+      <li><div class="iso" aria-hidden="true"><div style="background-image:url(demo/shot-1.webp)"></div></div><div class="text"><h3>Drop in a video</h3><p>A link or a file is all it needs.</p></div></li>
+      <li><div class="iso moves" aria-hidden="true"><div style="--w:96px;--x:47px;--y:-25px;--x0:38px;--y0:-20px;background-image:url(demo/shot-3.webp)"></div><div style="--w:96px;--x:0px;--y:0px;--x0:0px;--y0:0px;background-image:url(demo/shot-2.webp)"></div><div style="--w:96px;--x:-47px;--y:25px;--x0:-38px;--y0:20px;background-image:url(demo/shot-1.webp)"></div></div><div class="text"><h3>Find the shots</h3><p>Every cut starts a new clip.</p></div></li>
+      <li><div class="iso moves" aria-hidden="true"><div class="posts"></div><div style="--y:70px;background-image:url(demo/clean-1.webp)"></div><div class="lift" style="--y0:70px"><img src="demo/text-2.webp" alt="" style="left:6.56%;top:35.93%;width:42.50%"></div><div class="lift" style="--y:-70px;--y0:70px"><img src="demo/text-1.webp" alt="" style="left:6.25%;top:16.30%;width:47.92%"></div></div><div class="text"><h3>Lift the text off</h3><p>Each line gets its own layer, with a clean picture behind.</p></div></li>
+      <li><div class="iso" aria-hidden="true"><div class="posts"></div><div style="--y:70px;background-image:url(demo/shot-1.webp)"></div><div class="pixels"><svg viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6.5"/></svg></div><div style="--y:-70px;background-image:url(demo/shot-1.webp)"></div></div><div class="text"><h3>Check every pixel</h3><p>The project is rebuilt and compared with your video.</p></div></li>
+      <li><div class="iso" aria-hidden="true"><div class="tracks"><i class="t"></i><i class="t"></i><i class="t"></i><i class="u"></i><i class="u"></i><i class="u"></i><i style="background-image:url(demo/shot-1.webp)"></i><i style="background-image:url(demo/shot-2.webp)"></i><i style="background-image:url(demo/shot-3.webp)"></i><b></b></div></div><div class="text"><h3>Edit it</h3><p>Shots and text on a timeline, ready to change.</p></div></li>
+    </ol>
   </section>
   <section>
     <div class="head"><h2>The stack</h2></div>
