@@ -12,13 +12,14 @@ from pathlib import Path
 import anyio
 from mcp.server.fastmcp import FastMCP
 
+import chainguard
 import checks
 import score
 
 server = FastMCP("pixel-reverse", instructions=(
     "Read get_skill('pixel-reverse') first. Reverse a video with reverse_video, then call check_project on the folder it returns. The checks are strict: "
     "the work is done only when passed is true. Fix the project, never the checks or the original video. "
-    "Chainguard Checks runs the same checks on the pull request."))
+    "When the project is committed and pushed, call chainguard_check: Chainguard's own machines give the final verdict, and only that counts as proven."))
 
 
 def report(folder, only):
@@ -125,6 +126,15 @@ async def score_video(original: str, rebuilt: str, out: str = "") -> dict:
     if not p.stdout.startswith("{"):
         raise RuntimeError((p.stderr or p.stdout)[-1500:])
     return json.loads(p.stdout)
+
+
+@server.tool()
+async def chainguard_check(repo: str, check: str = "reversed-videos") -> dict:
+    """The final verdict: Chainguard Checks compares every frame on its own machines, which nobody here can change. Takes a minute or more.
+
+    `repo` is a git repository with a .chainguard folder, committed and pushed to GitHub. Never commit or push without asking the person.
+    It runs on the person's own Chainguard account."""
+    return await anyio.to_thread.run_sync(chainguard.judge, repo, check)
 
 
 @server.tool()

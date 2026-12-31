@@ -53,6 +53,7 @@ Everything a user installs is in `skills/pixel-reverse/`:
 - `scripts/hyperframes.py`: writes the HyperFrames project
 - `scripts/checks.py`: the strict checks and their error codes
 - `scripts/score.py`: 0 to 100 per frame for videos rebuilt with other tools (`rebuild.json` marks such a folder). Lowest frame decides, `PASS_MARK` may only go up. Reversed projects must still be pixel-identical
+- `scripts/chainguard.py`: the MCP tool `chainguard_check`. Starts a run with `chainctl checks run --watch` on the signed-in account, reads scores and error codes from its log. Took 34 s for `reversed-videos` on 2026-12-31. Never put this in the hosted server: strangers would spend the account's allowance
 - `scripts/mcp_server.py`: MCP server. Child processes need `stdin=DEVNULL`, or it hangs on Windows
 - `evals/`: tests of the tool itself
 

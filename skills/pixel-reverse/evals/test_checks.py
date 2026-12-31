@@ -247,7 +247,7 @@ class Strict(unittest.TestCase):
                 async with ClientSession(i, o) as s:
                     await s.initialize()
                     names = {t.name for t in (await s.list_tools()).tools}
-                    self.assertEqual(names, {"list_skills", "get_skill", "reverse_video", "check_project", "run_check", "run_evals", "explain_errors", "score_video"})
+                    self.assertEqual(names, {"list_skills", "get_skill", "reverse_video", "check_project", "run_check", "run_evals", "explain_errors", "score_video", "chainguard_check"})
 
                     async def call(tool, **args):
                         r = await s.call_tool(tool, args)
