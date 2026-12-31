@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://shreesha345.github.io/pixel-reverse/"><img src="docs/readme/banner.png" alt="Youngs and Chainguard logos. pixel-reverse: turn a video back into an editable project, and prove it matches. Built for Checkmate: The Chainguard Checks Hackathon"></a>
+  <a href="https://shreesha345.github.io/pixel-reverse/"><img src="docs/readme/banner.png" alt="Youngs and Chainguard logos. pixel-reverse: copy the style of any video and customize it to your needs. Built for Checkmate: The Chainguard Checks Hackathon"></a>
 </p>
 
 <p align="center">
@@ -12,7 +12,9 @@
 
 # pixel-reverse
 
-You have a finished video, but not the project file. Give your AI agent the **link or file**, and it hands back an **editable project**: every shot cut, every piece of text on its own layer, and a clean picture behind it.
+**Copy the style of any video and customize it to your needs.**
+
+You like how a video looks, but you do not have its project file. Give your AI agent the **link or file**, and it hands back an **editable project**: every shot cut, every piece of text on its own layer, and a clean picture behind it. Then change the words, colours and shots to make it yours.
 
 AI agents are quick to say "done, it matches". So nothing here is trusted until it is proven. Strict checks rebuild the video from the project and compare **every pixel, frame and sound sample** with the original. **Chainguard Checks** runs them again on every pull request, on a machine the agent cannot touch.
 

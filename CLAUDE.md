@@ -6,6 +6,8 @@ A skill, plus tools and evals, that lets an AI agent rebuild a video as an **edi
 
 Chainguard does not reverse the video. The agent and our tools do that; Chainguard is the isolated, hard-to-cheat judge.
 
+**Tagline (chosen by the user):** Copy the style of any video and customize it to your needs
+
 ## Hackathon facts (read 2026-12-31, re-check before submitting)
 Source: https://www.wemakedevs.org/hackathons/checkmate (`/resources`, `/rules`, `/schedule`)
 

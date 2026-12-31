@@ -161,7 +161,8 @@ class Hosted(unittest.TestCase):
                 if r["status"] in ("done", "failed"):
                     return r
                 await asyncio.sleep(.5)
-        r = self.use(go)
+        with mock.patch.dict(os.environ, CHAINGUARD_BASE_REVISION="0" * 40):  # as when Chainguard runs this eval
+            r = self.use(go)
         self.assertEqual(r["status"], "done", r)
         self.assertTrue(r["result"]["passed"], r)
         self.assertIn("FRESH", " ".join(r["result"]["text"]))

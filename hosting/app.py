@@ -183,8 +183,10 @@ def reverse_file(name, url):
     with tempfile.TemporaryDirectory(prefix="reverse-", ignore_cleanup_errors=True) as tmp:
         video, out = fetch(url, Path(tmp) / "video.mp4"), Path(tmp) / "project"
         fits(video)
+        env = {**os.environ, "PIXEL_REVERSE_INSIDE": "1", "PYTHONUTF8": "1"}
+        env.pop("CHAINGUARD_BASE_REVISION", None)  # this video belongs to no pull request
         p = subprocess.run([sys.executable, str(SCRIPTS / "run.py"), str(video), "-o", str(out)], stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, encoding="utf-8", timeout=REVERSE_SECONDS, env={**os.environ, "PIXEL_REVERSE_INSIDE": "1", "PYTHONUTF8": "1"})
+                           text=True, encoding="utf-8", timeout=REVERSE_SECONDS, env=env)
         if not (out / "report.json").is_file():
             print(p.stderr[-2000:], file=sys.stderr)
             raise ToolError("This video could not be reversed.")
