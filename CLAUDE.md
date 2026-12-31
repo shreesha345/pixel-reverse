@@ -57,8 +57,8 @@ Everything a user installs is in `skills/pixel-reverse/`:
 - `scripts/mcp_server.py`: MCP server. Child processes need `stdin=DEVNULL`, or it hangs on Windows
 - `evals/`: tests of the tool itself
 
-`hosting/`: the server for other people. Results only: it must never hand out the skill or how it works (decided by the user, 2026-12-31), and it stays locked without `PIXEL_REVERSE_KEY`.
-- Live on the user's Vercel at pixel-reverse.vercel.app, scoring only. That free account also runs client websites and shares 4 CPU hours a month with them, so never open it without a key
+`hosting/`: the server for other people. Results only: it must never hand out the skill or how it works (decided by the user, 2026-12-31), and it stays locked without `PIXEL_REVERSE_KEY` or `PIXEL_REVERSE_OPEN=1`.
+- Live on the user's Vercel at pixel-reverse.vercel.app, scoring only. That free account also runs client websites and shares 4 CPU hours a month with them, so an open server must keep its limits (900 frames, 60 s, 5 an hour per visitor). The user chose to open it without a key on 2026-12-31: deploy with `python hosting/deploy_vercel.py --open`
 - `Dockerfile` also reverses. It was built and tested on 2026-12-31. `hosting/test_app.py` runs with `--evals`
 
 Also: `.chainguard/ci.yaml` (our checks), `template/chainguard/` (for other repos; Checks allows only one `.chainguard` folder per repo), `examples/late-noodles` (a real result), `docs/` (GitHub Pages site; rebuild its assets with `docs/build_page_assets.py`).

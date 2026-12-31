@@ -281,30 +281,35 @@ One server gives your agent the skill, the tools, the checks and the evals. It r
 
 ## Host your own server
 
-The hosted version is for people who should get **results only**. It does not hand out the skill, the checks or how they work, and it needs an API key.
+The hosted version is for people who should get **results only**. It does not hand out the skill, the checks or how they work.
+
+**Use ours. It is free, with no key and no account:**
+```
+claude mcp add --transport http pixel-reverse-score https://pixel-reverse.vercel.app/mcp
+```
+It scores a rebuilt video against the original, frame by frame. To reverse videos and get Chainguard's verdict, use the [server on your own computer](#the-mcp-server), or host your own.
 
 ```mermaid
 flowchart LR
-    X["Any AI agent"] -- "video link + API key" --> H["Your hosted server"]
+    X["Any AI agent"] -- "video links" --> H["Hosted server"]
     H -- "score of every frame" --> X
     H -- "finished project as a ZIP (Docker only)" --> X
-    N["No key, wrong key,<br/>private address, not a video"] -. refused .-> H
+    N["Private address, not a video,<br/>over the limit"] -. refused .-> H
 ```
 
 **With Docker, everything included.** Needs about 3 GB of memory:
 ```
 docker build -f hosting/Dockerfile -t pixel-reverse .
-docker run -p 7860:7860 -e PIXEL_REVERSE_KEY=<your key> pixel-reverse
+docker run -p 7860:7860 -e PIXEL_REVERSE_OPEN=1 pixel-reverse
 ```
 Set `PIXEL_REVERSE_URL` to its public address so download links work. Put it behind HTTPS before you share it.
 
 **On Vercel, scoring only.** Its free plan has too little memory and time to reverse videos:
 ```
-python hosting/deploy_vercel.py my-pixel-reverse
+python hosting/deploy_vercel.py my-pixel-reverse --open
 ```
-Add `PIXEL_REVERSE_KEY` in the project's settings on vercel.com, then run it again. Pick any long random text as the key.
 
-**Connect an agent:**
+**To keep it to yourself,** set `PIXEL_REVERSE_KEY` to any long random text instead of opening it, and connect with that key:
 ```
 claude mcp add --transport http pixel-reverse https://<your address>/mcp --header "Authorization: Bearer <your key>"
 ```
@@ -314,11 +319,9 @@ claude mcp add --transport http pixel-reverse https://<your address>/mcp --heade
 | `score_video` | Two links in, a score for every frame out |
 | `start_reverse`, `reverse_status` | One link in, an editable project out. Docker only |
 
-- **Locked by default.** Without a key set, it answers nobody.
+- **Your choice who gets in.** Open to all, only with a key, or locked, which it is until you choose.
 - **Only public https links to video files.** Private and local addresses are refused, also after a redirect.
-- **Limits:** 100 MB, 1080p and 1,800 frames (a minute at 30 fps) per video. Projects are deleted after 24 hours.
-
-Ours runs at `https://pixel-reverse.vercel.app/mcp`, for people we give a key.
+- **Limits:** 100 MB, 1080p and 1,800 frames (a minute at 30 fps) per video. An open server takes 900 frames, and about 5 videos an hour from each visitor. Projects are deleted after 24 hours.
 
 ## Evals: who checks the checker?
 
@@ -331,7 +334,7 @@ python skills/pixel-reverse/scripts/run.py --evals
 - **300 random pictures** must come apart and add back up exactly.
 - **Quality can only go up.** The error left behind the text has a limit for six kinds of backdrop. The limits may be lowered, never raised.
 - **Only a clear pass from Chainguard counts.** An error, an unfinished run or a commit without a video is never a pass.
-- **A real MCP client** talks to both servers. The hosted one must stay locked without a key, refuse 16 kinds of bad link and never mention how it works.
+- **A real MCP client** talks to both servers. The hosted one must stay locked until its owner opens it, hold its limits, refuse 16 kinds of bad link and never mention how it works.
 
 ### Measured on real videos
 

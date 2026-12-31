@@ -1,12 +1,14 @@
 """The hosted MCP server: results only. It never hands out the skill, the checks or how they work.
 
 Settings, all environment variables:
-  PIXEL_REVERSE_KEY      the API key callers must send. Without it the server stays locked
+  PIXEL_REVERSE_KEY      the API key callers must send
+  PIXEL_REVERSE_OPEN     1 to let anyone in without a key, with tighter limits. With neither, the server stays locked
   PIXEL_REVERSE_REVERSE  1 to offer reversing too. Needs about 3 GB of memory and minutes per video, so not on Vercel
   PIXEL_REVERSE_URL      the public address, used in download links
 """
 import asyncio
 import contextlib
+import contextvars
 import hmac
 import http.client
 import ipaddress
@@ -37,9 +39,28 @@ import media  # noqa: E402
 import score  # noqa: E402
 
 REVERSING = os.environ.get("PIXEL_REVERSE_REVERSE") == "1"
+OPEN = os.environ.get("PIXEL_REVERSE_OPEN") == "1"
 URL = os.environ.get("PIXEL_REVERSE_URL", "http://localhost:7860").rstrip("/")
 MAX_BYTES, MAX_FRAMES, MAX_PIXELS = 100 << 20, 1800, 1920 * 1088
 SCORE_SECONDS, REVERSE_SECONDS, KEEP_SECONDS, MAX_JOBS = 240, 3600, 24 * 3600, 5
+if OPEN:
+    MAX_FRAMES, SCORE_SECONDS = 900, 60
+PER_VISITOR, PER_SERVER = 5, 30  # videos an hour on an open server. Counted in memory, so each copy of the server counts alone
+visitor, used = contextvars.ContextVar("visitor", default=""), {}
+
+
+def take_turn():
+    """On an open server nobody may use it all up."""
+    if not OPEN:
+        return
+    now, who = time.time(), visitor.get()
+    for name in list(used):
+        used[name] = [t for t in used[name] if now - t < 3600]
+        if not used[name]:
+            del used[name]
+    if len(used.get(who, [])) >= PER_VISITOR or sum(map(len, used.values())) >= PER_SERVER:
+        raise ToolError("The free limit for this hour is used up. Try again later, or run your own: github.com/shreesha345/pixel-reverse")
+    used.setdefault(who, []).append(now)
 
 
 # ---------- ffmpeg, where the host has none ----------
@@ -164,7 +185,8 @@ def score_files(original_url, rebuilt_url):
 
 @server.tool()
 async def score_video(original_url: str, rebuilt_url: str) -> dict:
-    """Score a rebuilt video against the original, frame by frame. Both are https links to video files, up to 1080p and 60 seconds at 30 fps."""
+    """Score a rebuilt video against the original, frame by frame. Both are https links to video files, up to 1080p and about 30 seconds."""
+    take_turn()
     return await anyio.to_thread.run_sync(score_files, original_url, rebuilt_url, limiter=one_at_a_time)
 
 
@@ -212,6 +234,7 @@ if REVERSING:
     @server.tool()
     async def start_reverse(video_url: str) -> dict:
         """Start turning a video into an editable project. Takes minutes: ask reverse_status with the job name. Needs an https link to a video file."""
+        take_turn()
         tidy()
         if sum(j["status"] in ("waiting", "working") for j in jobs.values()) >= MAX_JOBS:
             raise ToolError("The server is busy. Try again later.")
@@ -261,7 +284,7 @@ async def app(scope, receive, send):
     path, key = scope["path"].rstrip("/"), os.environ.get("PIXEL_REVERSE_KEY", "")
     if path == "/health":
         ok = await anyio.to_thread.run_sync(ready, limiter=one_at_a_time)
-        return await reply(send, 200 if ok else 500, {"ready": ok, "locked": not key})
+        return await reply(send, 200 if ok else 500, {"ready": ok, "locked": not (key or OPEN)})
     if path == "":
         return await reply(send, 200, {"name": "pixel-reverse", "mcp": "/mcp", "website": "https://shreesha345.github.io/pixel-reverse/"})
     if path.startswith("/files/") and REVERSING:  # the long random name is the permission
@@ -276,10 +299,13 @@ async def app(scope, receive, send):
             return await send({"type": "http.response.body", "body": b""})
     if path != "/mcp":
         return await reply(send, 404, {"error": "not found"})
-    if not key:
-        return await reply(send, 503, {"error": "This server is locked until its owner sets PIXEL_REVERSE_KEY."})
-    sent = dict(scope["headers"]).get(b"authorization", b"")
-    if not hmac.compare_digest(sent, f"Bearer {key}".encode()):
+    if not (key or OPEN):
+        return await reply(send, 503, {"error": "This server is locked until its owner sets PIXEL_REVERSE_KEY or PIXEL_REVERSE_OPEN."})
+    headers = dict(scope["headers"])
+    # Vercel writes x-real-ip itself. Elsewhere a caller could make it up, so only the connection counts.
+    visitor.set(headers.get(b"x-real-ip", b"").decode("latin-1") if os.environ.get("VERCEL") else (scope.get("client") or [""])[0])
+    sent = headers.get(b"authorization", b"")
+    if not OPEN and not hmac.compare_digest(sent, f"Bearer {key}".encode()):
         return await reply(send, 401, {"error": "Send your API key as: Authorization: Bearer <key>"})
     # A fresh manager per request needs no startup hook, so this also works on hosts without one.
     manager = StreamableHTTPSessionManager(app=server._mcp_server, json_response=True, stateless=True)

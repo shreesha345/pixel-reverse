@@ -65,10 +65,10 @@ class Hosted(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code
 
-    def use(self, go):
+    def use(self, go, key=KEY):
         """Run go(call) as a real MCP client. Links resolve to local files."""
         async def main():
-            async with streamablehttp_client(self.url + "/mcp", headers={"Authorization": f"Bearer {KEY}"}) as (i, o, _):
+            async with streamablehttp_client(self.url + "/mcp", headers={"Authorization": f"Bearer {key}"} if key else {}) as (i, o, _):
                 async with ClientSession(i, o) as s:
                     hello = await s.initialize()
 
@@ -86,6 +86,25 @@ class Hosted(unittest.TestCase):
             self.assertEqual(self.status("/mcp"), 401)
             self.assertEqual(self.status("/mcp", KEY + "x"), 401)
             self.assertNotIn(self.status("/mcp", KEY), (401, 503))
+
+    def test_open_server_needs_no_key_but_has_limits(self):
+        links = {"original_url": "https://v.example/original.mp4", "rebuilt_url": "https://v.example/good.mp4"}
+
+        async def go(s, hello, call):
+            return [await call("score_video", **links) for _ in range(3)]
+        app.used.clear()
+        self.addCleanup(app.used.clear)
+        with mock.patch.object(app, "OPEN", True), mock.patch.object(app, "PER_VISITOR", 2):
+            a, b, c = self.use(go, key=None)
+            self.assertTrue(a["passed"] and b["passed"])
+            self.assertIn("limit for this hour", c)
+            self.assertEqual(list(app.used), ["127.0.0.1"])
+            # One visitor's limit is not another's, but the server as a whole has one too.
+            app.visitor.set("someone else")
+            app.take_turn()
+            with mock.patch.object(app, "PER_SERVER", 3), self.assertRaises(ToolError):
+                app.visitor.set("a third")
+                app.take_turn()
 
     def test_health_really_scores(self):
         self.assertEqual(self.status("/health"), 200)
