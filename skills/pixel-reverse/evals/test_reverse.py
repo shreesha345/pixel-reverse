@@ -2,6 +2,7 @@
 
   python run.py --evals
 """
+import hashlib
 import os
 import re
 import shutil
@@ -140,6 +141,14 @@ class MustPass(unittest.TestCase):
                 worst = cv2.blur(np.abs(got.astype(np.float32) - truth[t]).mean(2), (9, 9)).max()
                 self.assertLess(worst, 9, f"{name} frame {t}: text still visible")
 
+    def test_colours_are_the_same_on_every_computer(self):
+        """A layer made on one computer must match on another, so this must never depend on the machine."""
+        self.assertEqual(colour_fingerprint(), "9d6a433ecd12b1a740d17fa345a080f5092151bbc2a64a5cad1ec66e81341492")
+        grey = np.full((4, 4), 128, np.uint8)
+        for level, want in ((16, 0), (235, 255), (126, 128)):
+            got = media.to_rgb(np.full((4, 4), level, np.uint8), grey, grey, "444", 8, "bt709", False)
+            self.assertTrue((got == want).all(), f"{level} became {got[0, 0]}, not {want}")
+
     def test_quality_never_drops(self):
         for kind, limits in QUALITY.items():
             with self.subTest(kind):
@@ -186,6 +195,21 @@ def still(kind):
 # kind: (mean error, worst 9x9 patch) allowed in the cleaned picture, out of 255.
 # Set just above what the tool reaches today. Lower them when it improves; never raise them.
 QUALITY = {"plain": (.4, .9), "outline": (.4, .9), "two colours": (.4, 1.1), "busy": (2.9, 36)}
+
+
+def colour_fingerprint():
+    """Hash of every colour conversion the tool can do, on a fixed picture with odd sizes."""
+    digest = hashlib.sha256()
+    for layout in ("420", "422", "444"):
+        for bits in (8, 10, 12):
+            for matrix in media.KR_KB:
+                for full in (False, True):
+                    h, w = 67, 131
+                    ch, cw = (h + 1) // 2 if layout == "420" else h, w if layout == "444" else (w + 1) // 2
+                    plane = [((np.arange(a * b, dtype=np.int64) * step) % (1 << bits)).astype(np.uint8 if bits == 8 else np.uint16).reshape(a, b)
+                             for a, b, step in ((h, w, 7919), (ch, cw, 104729), (ch, cw, 1299709))]
+                    digest.update(media.to_rgb(*plane, layout, bits, matrix, full).tobytes())
+    return digest.hexdigest()
 
 
 class MustFail(unittest.TestCase):

@@ -310,7 +310,7 @@
               <parameter>
                 <parameterid>fontsize</parameterid>
                 <name>Size</name>
-                <value>50</value>
+                <value>51</value>
               </parameter>
               <parameter>
                 <parameterid>fontstyle</parameterid>
@@ -336,8 +336,8 @@
                 <parameterid>origin</parameterid>
                 <name>Origin</name>
                 <value>
-                  <horiz>-0.21667</horiz>
-                  <vert>-0.03611</vert>
+                  <horiz>-0.29219</horiz>
+                  <vert>-0.03519</vert>
                 </value>
               </parameter>
             </effect>
@@ -399,7 +399,7 @@
                 <parameterid>origin</parameterid>
                 <name>Origin</name>
                 <value>
-                  <horiz>-0.24219</horiz>
+                  <horiz>-0.24271</horiz>
                   <vert>-0.07963</vert>
                 </value>
               </parameter>
@@ -571,9 +571,9 @@
                 <name>Font Color</name>
                 <value>
                   <alpha>255</alpha>
-                  <red>242</red>
+                  <red>238</red>
                   <green>184</green>
-                  <blue>55</blue>
+                  <blue>56</blue>
                 </value>
               </parameter>
               <parameter>
@@ -635,7 +635,7 @@
                 <value>
                   <alpha>255</alpha>
                   <red>23</red>
-                  <green>50</green>
+                  <green>51</green>
                   <blue>78</blue>
                 </value>
               </parameter>
@@ -643,7 +643,7 @@
                 <parameterid>origin</parameterid>
                 <name>Origin</name>
                 <value>
-                  <horiz>-0.17552</horiz>
+                  <horiz>-0.2224</horiz>
                   <vert>0.14907</vert>
                 </value>
               </parameter>
